@@ -1,0 +1,111 @@
+# PatitaVet
+
+Software para veterinarias de **ISA Soporte**: pacientes, agenda, punto de venta, recetas (NOM-064), vacunas con recordatorios por WhatsApp, estética y baño, hospitalización, promociones y contabilidad básica con exportación para el contador.
+
+Es una app web instalable (PWA): funciona en computadora, tablet y celular desde el navegador, se puede "instalar" como app y sigue funcionando sin internet una vez cargada. No necesita compilarse: son archivos HTML, CSS y JavaScript.
+
+## Versiones (un solo código)
+
+| Versión | Incluye |
+|---|---|
+| Básica | Inicio, Venta, Pacientes, Agenda, Receta, Vacunas, Promociones, Administración |
+| Estética y baño | Básica + tablero de estética |
+| Hospital | Básica + hospitalización (jaulas, hoja de tratamiento, signos, alta) |
+| Plus | Todo |
+
+- **Modo local (demo):** el Dueño cambia de versión en Administración › Ajustes y respaldo.
+- **Modo Supabase:** la versión la fija la licencia en la tabla `clinicas` (solo ISA Soporte la cambia).
+
+## Perfiles y permisos
+
+| Perfil | Ve |
+|---|---|
+| Dueño | Todo, siempre |
+| Veterinario(a) | Inicio, Pacientes, Agenda, Receta, Vacunas, Estética, Hospital |
+| Caja y recepción | Inicio, Venta, Pacientes, Agenda, Vacunas, Estética, Promociones |
+
+Solo el Dueño puede dar acceso a **Administración** a otro usuario (Administración › Usuarios y permisos). Cada quien entra con su PIN (4 a 6 números, guardado cifrado con SHA-256).
+
+Demo: Dueño `1234` (pide cambiarlo al entrar), Dra. Ana `1111`, Carla `2222`. Los datos de ejemplo se borran en Administración › Ajustes y respaldo › "Borrar datos de ejemplo".
+
+## Probar en tu computadora
+
+Los módulos de JavaScript necesitan servirse por http (no abriendo el archivo con doble clic):
+
+```bash
+cd patitavet
+python -m http.server 8080
+# abre http://localhost:8080
+```
+
+## Publicar en Cloudflare Pages con GitHub
+
+1. Crea el repositorio `patitavet` en tu cuenta de GitHub (por ejemplo `isasoporte/patitavet`).
+2. Sube los archivos:
+   ```bash
+   cd patitavet
+   git init
+   git add .
+   git commit -m "PatitaVet 1.0"
+   git branch -M main
+   git remote add origin https://github.com/isasoporte/patitavet.git
+   git push -u origin main
+   ```
+3. En Cloudflare: **Workers & Pages › Create › Pages › Connect to Git** y elige el repositorio.
+4. Configuración de build:
+   - Framework preset: **None**
+   - Build command: *(vacío)*
+   - Build output directory: `/`
+5. **Save and Deploy**. Te da una dirección `patitavet.pages.dev`.
+6. Opcional: en **Custom domains** agrega `patitavet.isasoporte.com` (tu dominio ya está en Cloudflare, se configura solo).
+
+Cada `git push` publica la nueva versión automáticamente. Al cambiar archivos, sube también el número de `CACHE` en `sw.js` para que los equipos instalados reciban la actualización.
+
+## Conectar Supabase (datos en la nube, varios equipos)
+
+1. Crea un proyecto en [supabase.com](https://supabase.com).
+2. **SQL Editor › New query**: pega el contenido de `supabase/schema.sql` y presiona **Run**.
+3. Da de alta la primera veterinaria:
+   - **Authentication › Users › Add user**: correo y contraseña de la veterinaria (marca *Auto Confirm User*).
+   - En SQL Editor: `select public.crear_clinica('Veterinaria Ejemplo', 'plus', 'correo@veterinaria.com');`
+4. **Project Settings › API**: copia *Project URL* y *anon public key* en `js/config.js` y cambia `MODO: 'supabase'`.
+5. Publica de nuevo (git push).
+
+En cada equipo se entra una vez con el correo y contraseña de la veterinaria; después cada empleado usa su perfil y PIN. Los cambios aparecen en tiempo real en los demás equipos, y si se va el internet se guardan en cola y se envían al reconectar.
+
+Para cambiar de versión o suspender una licencia:
+
+```sql
+update public.clinicas set edicion = 'hospital' where nombre = 'Veterinaria Ejemplo';
+update public.clinicas set activa = false where nombre = 'Veterinaria Ejemplo';
+update public.clinicas set licencia_vence = '2027-01-31' where nombre = 'Veterinaria Ejemplo';
+```
+
+La llave *anon* puede ir en el código: la seguridad la ponen las políticas RLS del esquema (cada cuenta solo ve los datos de su clínica).
+
+## Respaldo
+
+- **Modo local:** los datos viven en el navegador de ese equipo. Descarga respaldos seguido en Administración › Ajustes y respaldo (archivo .json). Borrar los datos del navegador borra la información.
+- **Modo Supabase:** los respaldos los hace Supabase; el botón de respaldo .json también funciona.
+
+## Pendientes para producción
+
+- **WhatsApp automático:** hoy cada aviso abre WhatsApp con el mensaje listo (gratis, envío con un toque). El envío 100% automático requiere la API de WhatsApp Business (Meta), que cobra por conversación.
+- **Facturación CFDI:** no incluida. El reporte para el contador sirve para cruzar con las facturas.
+- **Respaldo del modo local:** para clínicas reales se recomienda Supabase.
+
+## Estructura
+
+```
+index.html              Entrada de la app
+css/app.css             Estilos
+js/app.js               Pantallas, permisos y lógica
+js/store.js             Datos (modo local) y selección de modo
+js/supabase-adapter.js  Datos en Supabase (tiempo real y cola sin internet)
+js/seed.js              Datos de ejemplo
+js/config.js            Modo y llaves de Supabase
+js/util.js              Utilidades y la patita
+supabase/schema.sql     Tablas, seguridad (RLS) y alta de clínicas
+sw.js, manifest.webmanifest, icons/   App instalable y sin internet
+_headers                Encabezados para Cloudflare Pages
+```

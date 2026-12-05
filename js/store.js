@@ -1,0 +1,90 @@
+// Capa de datos. Misma interfaz para modo local y Supabase.
+import { CONFIG } from './config.js';
+import { semilla } from './seed.js';
+
+export const COLECCIONES = ['users', 'pacientes', 'historial', 'vacunas', 'citas', 'productos', 'servicios', 'ventas', 'gastos', 'recetas', 'estetica', 'jaulas', 'internados', 'fidelidad'];
+const LS_KEY = 'patitavet:v1';
+
+export const SETTINGS_BASE = {
+  clinica: 'Mi Veterinaria',
+  telefono: '',
+  direccion: '',
+  edicion: 'plus',
+  folioReceta: 1,
+  recordatorios: { a7: true, a1: true, dia: true, tarde: true },
+  msgVacuna: '¡Guau! Hola {dueno}, a {mascota} le toca su vacuna {vacuna} el {fecha}. ¿Le apartamos su lugarcito? Responde SÍ y lo agendamos. — {clinica}',
+  msgCita: 'Hola {dueno}, te recordamos la cita de {mascota} el {fecha} a las {hora} en {clinica}. ¡Te esperamos, colita feliz!',
+  msgListo: '¡Hola {dueno}! {mascota} ya está bañadito y guapísimo, listo para volver a casa. — {clinica}',
+  campana: '¡Miau! Este mes tu peludito tiene 10% en croquetas. Muestra este mensaje en caja. — {clinica}',
+  planesVacuna: [
+    { id: 'cachorro', titulo: 'Cachorro', sub: 'Perro, 6 a 16 semanas', dosis: [['6 semanas', 'Parvovirus'], ['8 semanas', 'Polivalente (moquillo, hepatitis, parvo)'], ['12 semanas', 'Refuerzo polivalente'], ['16 semanas', 'Antirrábica']] },
+    { id: 'gatito', titulo: 'Gatito', sub: 'Gato, 8 a 16 semanas', dosis: [['8 semanas', 'Triple felina'], ['12 semanas', 'Refuerzo triple felina'], ['16 semanas', 'Antirrábica']] },
+    { id: 'adulto', titulo: 'Adulto', sub: 'Refuerzos cada año', dosis: [['Cada año', 'Refuerzo polivalente o triple felina'], ['Cada año', 'Antirrábica'], ['Cada 3 meses', 'Desparasitación']] }
+  ]
+};
+
+function vacia() {
+  const db = { settings: structuredClone(SETTINGS_BASE) };
+  COLECCIONES.forEach((c) => { db[c] = []; });
+  return db;
+}
+
+class LocalStore {
+  constructor() { this.db = null; this.modo = 'local'; }
+  async init() {
+    let raw = null;
+    try { raw = localStorage.getItem(LS_KEY); } catch (e) { raw = null; }
+    if (raw) {
+      try { this.db = JSON.parse(raw); } catch (e) { this.db = null; }
+    }
+    if (!this.db) { this.db = await semilla(vacia()); this._persist(); }
+    COLECCIONES.forEach((c) => { if (!Array.isArray(this.db[c])) this.db[c] = []; });
+    this.db.settings = { ...structuredClone(SETTINGS_BASE), ...(this.db.settings || {}) };
+  }
+  _persist() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(this.db)); }
+    catch (e) { throw new Error('No hay espacio en este navegador. Exporta un respaldo y conecta Supabase.'); }
+  }
+  get settings() { return this.db.settings; }
+  all(col) { return this.db[col]; }
+  get(col, id) { return this.db[col].find((r) => r.id === id); }
+  async put(col, rec) {
+    const arr = this.db[col];
+    const i = arr.findIndex((r) => r.id === rec.id);
+    rec.actualizado = new Date().toISOString();
+    if (i >= 0) arr[i] = rec; else arr.push(rec);
+    this._persist();
+    return rec;
+  }
+  async putMany(col, recs) { for (const r of recs) { const arr = this.db[col]; const i = arr.findIndex((x) => x.id === r.id); r.actualizado = new Date().toISOString(); if (i >= 0) arr[i] = r; else arr.push(r); } this._persist(); }
+  async del(col, id) { this.db[col] = this.db[col].filter((r) => r.id !== id); this._persist(); }
+  async setSettings(patch) { this.db.settings = { ...this.db.settings, ...patch }; this._persist(); }
+  exportar() { return JSON.stringify({ app: 'PatitaVet', version: CONFIG.VERSION, fecha: new Date().toISOString(), datos: this.db }, null, 2); }
+  async importar(texto) {
+    const j = JSON.parse(texto);
+    const datos = j.datos || j;
+    if (!datos.settings || !Array.isArray(datos.users)) throw new Error('El archivo no es un respaldo de PatitaVet.');
+    this.db = datos;
+    COLECCIONES.forEach((c) => { if (!Array.isArray(this.db[c])) this.db[c] = []; });
+    this._persist();
+  }
+  async borrarEjemplos(dueno) {
+    const settings = this.db.settings;
+    this.db = vacia();
+    this.db.settings = { ...settings, folioReceta: 1 };
+    this.db.users = [dueno];
+    this._persist();
+  }
+}
+
+export async function crearStore() {
+  if (CONFIG.MODO === 'supabase' && CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY) {
+    const { SupabaseStore } = await import('./supabase-adapter.js');
+    const s = new SupabaseStore(CONFIG, { vacia, semilla, COLECCIONES, SETTINGS_BASE });
+    await s.init();
+    return s;
+  }
+  const s = new LocalStore();
+  await s.init();
+  return s;
+}
