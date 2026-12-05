@@ -1,10 +1,13 @@
+import { CONFIG } from './config.js';
 // Pantallas principales y partes que se refrescan solas.
 import { esc, money, hoy, addDays, diffDays, fmtFecha, fmtMes, fmtFechaLarga, initials, waLink, patita, icon } from './util.js';
 import {
   st, ui, EDICIONES, ROLES, SCREENS, ed, hasEst, hasHosp, esDueno, isAdmin, esVet, canAccess, pac, pacTxt, userBy, fill, byHora, lineTotal, precioFinal,
   serviciosVisibles, CATS, ETAPAS, jaulaNombre, internadosActivos, turnosHoy, cobrosPendientes, ventasValidas, vacunasPendientes, estadoVac, proximaDosis, minutosDesde,
-  img, avatar, avatarPac, chip, empty, toggleBtn, pacOptions, field, btnNuevoPaciente, pickImg, tema, PALETAS, FUENTES, TAMANOS, INTERFACES, interfazActual
+  img, avatar, avatarPac, chip, empty, toggleBtn, pacOptions, field, btnNuevoPaciente, pickImg, tema, PALETAS, FUENTES, TAMANOS, INTERFACES, interfazActual,
+  METODOS, metodoNombre, terminales, telInput
 } from './core.js';
+import { FAQ, fondoUrlActual } from './extras.js';
 import { datosMes, datosRango } from './docs.js';
 import { SETTINGS_BASE } from './store.js';
 
@@ -50,7 +53,7 @@ export const SCREEN_RENDER = {
       return `<div class="col"><div class="col-h"><strong>${titulo}</strong><span class="badge">${its.length}</span></div>${its.length ? its.map(turnoCard).join('') : `<p class="hint center">${vacio}</p>`}</div>`;
     };
     return `<div class="stack">
-      <div class="row wrap"><p class="muted grow">Recepción registra al paciente y lo manda a consulta; el veterinario lo ve aquí con sus datos listos para atender.</p>${btnNuevoPaciente()}<button class="btn ghost" data-action="aConsulta">+ Paciente ya registrado</button></div>
+      <div class="row wrap"><p class="muted grow">Recepción recibe al paciente (primera vez, seguimiento o ya conocido) y lo manda aquí; al veterinario le llega un aviso con sus datos.</p>${btnNuevoPaciente()}</div>
       <div class="kanban">${col('espera', 'En espera', 'Nadie esperando.')}${col('consulta', 'En consulta', 'Consultorio libre.')}${col('terminado', 'Atendidos hoy', 'Aún nadie.')}</div>
     </div>`;
   },
@@ -142,7 +145,7 @@ export const SCREEN_RENDER = {
     return `<div class="stack">
       <div class="grid g300">
         <div class="card stack"><div class="card-h"><h3>Colitas con vacuna pendiente</h3><span class="badge">${pend.length}</span></div>
-          ${pend.length ? pend.map((v) => { const p = pac(v.pacienteId); const link = waLink(p.telefono, fill(st().settings.msgVacuna, { dueno: p.dueno, mascota: p.mascota, vacuna: v.vacuna, fecha: fmtFecha(v.proxima), clinica: st().settings.clinica })); return `<div class="vac-row"><div class="grow"><strong>${esc(p.mascota)} · ${esc(v.vacuna)}</strong><small class="${v.dias < 0 ? 'danger-t' : ''}">${estadoVac(v.dias)} · ${esc(p.dueno)}</small></div>${link ? `<a class="btn sm wa" href="${link}" target="_blank" rel="noopener">${icon.wa} Avisar</a>` : '<span class="hint">Sin teléfono</span>'}${esVet() ? `<button class="btn sm ghost" data-action="aplicarVacuna" data-id="${v.id}">Aplicada</button>` : ''}</div>`; }).join('') : empty('Ni un peludito con vacuna pendiente.')}
+          ${pend.length ? pend.map((v) => { const p = pac(v.pacienteId); const link = waLink(p.telefono, fill(st().settings.msgVacuna, { dueno: p.dueno, mascota: p.mascota, vacuna: v.vacuna, fecha: fmtFecha(v.proxima), clinica: st().settings.clinica })); return `<div class="vac-row"><div class="grow"><strong>${esc(p.mascota)} · ${esc(v.vacuna)}</strong><small class="${v.dias < 0 ? 'danger-t' : ''}">${estadoVac(v.dias)} · ${esc(p.dueno)}</small></div>${link ? `<a class="btn sm wa" href="${link}" target="_blank" rel="noopener">${icon.wa} Avisar</a>` : '<span class="hint">Sin teléfono</span>'}<button class="btn sm ghost" data-action="nuevaCita" data-pac="${p.id}" data-fecha="${v.proxima < hoy() ? hoy() : v.proxima}" data-tipo="Vacuna" data-motivo="${esc('Vacuna: ' + v.vacuna)}">Agendar</button>${esVet() ? `<button class="btn sm ghost" data-action="aplicarVacuna" data-id="${v.id}">Aplicada</button>` : ''}</div>`; }).join('') : empty('Ni un peludito con vacuna pendiente.')}
         </div>
         <div class="card stack"><h3>¿Cuándo avisar?</h3>
           ${[['a7', '7 días antes', 'Aviso con tiempo para apartar cita'], ['a1', '1 día antes', 'Confirmación: responde SÍ'], ['dia', 'El mismo día', 'Te esperamos, colita feliz'], ['tarde', 'Si ya se pasó', 'Seguimiento amable para reagendar']].map(([k, t, s]) => `<div class="row"><div class="grow"><strong>${t}</strong><small class="muted block">${s}</small></div>${toggleBtn(!!r[k], 'toggleRecord', { k })}</div>`).join('')}
@@ -207,13 +210,20 @@ export const SCREEN_RENDER = {
       <div class="chips">${rangos.map(([k, l]) => chip(l, 'ventasRango', { k }, ui.ventasRango === k)).join('')}</div>
       ${ui.ventasRango === 'rango' ? `<div class="row wrap">${field('Desde', `<input type="date" class="input w-auto" value="${ui.ventasDesde}" data-change="ventasDesde">`)}${field('Hasta', `<input type="date" class="input w-auto" value="${ui.ventasHasta}" data-change="ventasHasta">`)}</div>` : ''}
       <div class="row wrap"><label class="search grow">${icon.search}<input type="search" data-filter="ventas" value="${esc(ui.filtros.ventas)}" placeholder="Busca por ticket, cliente o producto" aria-label="Buscar venta"></label>
-        <div class="chips">${['Todos', 'Efectivo', 'Tarjeta', 'Transferencia'].map((m) => chip(m, 'ventasMetodo', { m }, ui.ventasMetodo === m)).join('')}</div></div>
+        <div class="chips">${['Todos', ...METODOS].concat(st().all('ventas').some((v) => v.pago === 'Tarjeta') ? ['Tarjeta'] : []).map((m) => chip(m === 'Todos' ? m : metodoNombre(m), 'ventasMetodo', { m }, ui.ventasMetodo === m)).join('')}</div></div>
       <div id="part-ventas">${PARTS.ventas()}</div></div>`;
   },
 
   admin() {
-    const tabs = [['conta', 'Contabilidad'], ['usuarios', 'Usuarios y permisos'], ['tema', 'Apariencia'], ['ajustes', 'Ajustes y respaldo']];
+    const tabs = [['conta', 'Contabilidad'], ['usuarios', 'Usuarios y permisos']];
+    if (!ADMIN_TABS[ui.adminTab] || !tabs.some((t) => t[0] === ui.adminTab)) ui.adminTab = 'conta';
     return `<div class="stack"><div class="chips">${tabs.map(([id, l]) => chip(l, 'adminTab', { id }, ui.adminTab === id)).join('')}</div>${ADMIN_TABS[ui.adminTab]()}</div>`;
+  },
+
+  ajustes() {
+    const tabs = (isAdmin() ? [['tema', 'Apariencia'], ['ajustes', 'Clínica y cobros'], ['respaldo', 'Respaldo']] : []).concat([['ayuda', 'Ayuda y preguntas']]);
+    if (!tabs.some((t) => t[0] === ui.ajustesTab)) ui.ajustesTab = tabs[0][0];
+    return `<div class="stack"><div class="chips">${tabs.map(([id, l]) => chip(l, 'ajustesTab', { id }, ui.ajustesTab === id)).join('')}</div>${ADMIN_TABS[ui.ajustesTab]()}</div>`;
   }
 };
 
@@ -233,14 +243,17 @@ export function ventasFiltradas() {
 export const PARTS = {
   prod() {
     const q = ui.filtros.prod.trim().toLowerCase();
-    let items;
+    let items = [];
+    const srvCard = (s) => `<article class="pcard lift"><div class="pcard-img" style="background:var(--teal-l)">${patita('#115E59', '#E6F4F1', 40)}</div><strong>${esc(s.nombre)}</strong><small class="muted">Servicio · ${esc(s.rubro)}</small><div class="pcard-foot"><b class="teal-t">${money(s.precio)}</b><button class="btn sm" data-action="addCart" data-tipo="servicio" data-id="${s.id}">Agregar</button></div></article>`;
     if (ui.cat === 'Servicios') {
-      items = serviciosVisibles().filter((s) => !q || s.nombre.toLowerCase().includes(q)).map((s) => `<article class="pcard lift"><div class="pcard-img" style="background:var(--teal-l)">${patita('#115E59', '#E6F4F1', 40)}</div><strong>${esc(s.nombre)}</strong><small class="muted">${esc(s.rubro)}</small><div class="pcard-foot"><b class="teal-t">${money(s.precio)}</b><button class="btn sm" data-action="addCart" data-tipo="servicio" data-id="${s.id}">Agregar</button></div></article>`);
+      items = serviciosVisibles().filter((s) => !q || s.nombre.toLowerCase().includes(q)).map(srvCard);
     } else {
       items = st().all('productos').filter((p) => p.activo !== false && (ui.cat === 'Todo' || p.cat === ui.cat) && (!q || p.nombre.toLowerCase().includes(q)))
         .map((p) => { const t = TINT[p.cat] || ['#F2F8F5', '#0F766E']; const enCarro = ui.cart.find((l) => l.tipo === 'producto' && l.refId === p.id); return `<article class="pcard lift">
           <button class="pcard-main" data-action="verProducto" data-id="${p.id}" aria-label="Ver ${esc(p.nombre)}"><span class="pcard-img" style="background:${t[0]}">${p.foto ? img(p.foto, p.nombre) : patita(t[1], t[0], 40)}${p.desc ? `<span class="off">-${p.desc}%</span>` : ''}</span><strong>${esc(p.nombre)}</strong><small class="muted">${esc(p.cat)} · ${p.stock > 0 ? p.stock + ' en existencia' : 'Agotado'}</small>${p.grupo === 'I' || p.grupo === 'II' ? '<small class="danger-t"><b>Requiere receta</b></small>' : ''}</button>
           <div class="pcard-foot"><span>${p.desc ? `<s class="muted">${money(p.precio)}</s><br>` : ''}<b class="teal-t">${money(precioFinal(p))}</b></span><button class="btn sm" data-action="addCart" data-tipo="producto" data-id="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>${enCarro ? 'Agregar (' + enCarro.q + ')' : 'Agregar'}</button></div></article>`; });
+      // En "Todo" también salen los servicios (consulta, vacunas, baños…)
+      if (ui.cat === 'Todo') items = items.concat(serviciosVisibles().filter((s) => !q || s.nombre.toLowerCase().includes(q)).map(srvCard));
     }
     if (!items.length) return empty(q ? `Ni rastro de “${ui.filtros.prod}” en el inventario. Olfatea con otro nombre.` : 'No hay artículos en esta categoría.');
     return `<div class="pgrid">${items.join('')}</div>`;
@@ -251,7 +264,7 @@ export const PARTS = {
     const sub = c.reduce((a, l) => a + l.precio * l.q, 0);
     const tot = c.reduce((a, l) => a + lineTotal(l), 0);
     const pend = cobrosPendientes().filter((x) => !c.some((l) => l.cobroId === x.id));
-    return `${pend.length ? `<div class="porcobrar"><strong class="warm-t">Por cobrar (${pend.length})</strong>${pend.map((x) => { const p = pac(x.pacienteId); return `<div class="row"><span class="grow"><b>${esc(p ? p.mascota : '')}</b> <small class="muted">${esc(x.origen)} · ${money(x.items.reduce((a, l) => a + lineTotal(l), 0))}</small></span><button class="btn sm warm" data-action="cargarCobro" data-id="${x.id}">Cargar</button></div>`; }).join('')}</div>` : ''}
+    return `${pend.length ? `<div class="porcobrar"><strong class="warm-t">Por cobrar (${pend.length})</strong>${pend.map((x) => { const p = pac(x.pacienteId); const vac = x.items.find((l) => l.vacuna && l.proxima && !l.agendada); return `<div class="row wrap"><span class="grow"><b>${esc(p ? p.mascota : '')}</b> <small class="muted">${esc(x.origen)} · ${money(x.items.reduce((a, l) => a + lineTotal(l), 0))}</small></span>${vac ? `<button class="btn sm ghost" data-action="nuevaCita" data-pac="${x.pacienteId}" data-fecha="${vac.proxima}" data-tipo="Vacuna" data-motivo="${esc('Refuerzo: ' + vac.nombre)}">Agendar próxima vacuna</button>` : ''}<button class="btn sm warm" data-action="cargarCobro" data-id="${x.id}">Cargar</button></div>`; }).join('')}</div>` : ''}
       <div class="card-h"><h3>Tu canasta</h3><small class="muted">${n} artículo${n === 1 ? '' : 's'}</small></div>
       ${field('Cliente (patitas de fidelidad y ticket por WhatsApp)', `<select class="input" data-change="ventaCliente">${pacOptions(ui.ventaCliente, 'Venta de mostrador')}</select>`)}
       ${c.length ? c.map((l, i) => `<div class="cart-line zoom-sm"><div><strong>${esc(l.nombre)}</strong><small class="muted block">${l.q} × ${money(l.precio)}${l.desc ? ` · <span class="warm-t">−${l.desc}%</span>` : ''} = ${money(lineTotal(l))}</small></div>
@@ -280,11 +293,11 @@ export const PARTS = {
       <div class="grid g4">
         <div class="card kpi dark"><small>Total vendido</small><b>${money(total)}</b><small>${d === a ? fmtFecha(d) : fmtFecha(d) + ' a ' + fmtFecha(a)}</small></div>
         <div class="card kpi"><small>Ventas</small><b>${ok.length}</b><small class="muted">Ticket promedio ${money(ok.length ? total / ok.length : 0)}</small></div>
-        <div class="card kpi"><small>Efectivo en caja</small><b class="teal-t">${money(porMetodo.Efectivo || 0)}</b><small class="muted">Tarjeta ${money(porMetodo.Tarjeta || 0)} · Transf. ${money(porMetodo.Transferencia || 0)}</small></div>
+        <div class="card kpi"><small>Efectivo en caja</small><b class="teal-t">${money(porMetodo.Efectivo || 0)}</b><small class="muted">Terminal ${money((porMetodo.Terminal || 0) + (porMetodo.Tarjeta || 0))} · Transf. ${money(porMetodo.Transferencia || 0)}</small></div>
         <div class="card kpi"><small>Descuentos dados</small><b class="warm-t">${money(desc)}</b><small class="muted">${vs.length - ok.length} cancelada(s)</small></div>
       </div>
       <div class="row wrap"><strong class="grow">${vs.length} venta(s)</strong>${vs.length ? `<button class="btn sm ghost" data-action="exportVentas">${icon.download} Exportar (CSV)</button>` : ''}</div>
-      ${vs.length ? vs.map((v) => { const p = pac(v.pacienteId); const n = v.items.reduce((s, l) => s + l.q, 0); const d2 = v.pagoDet || {}; const sinComp = v.pago === 'Transferencia' && !d2.comprobante; return `<button class="venta-row lift ${v.cancelada ? 'off' : ''}" data-action="verVenta" data-id="${v.id}"><span class="hora">${esc(v.hora)}<small>${fmtFecha(v.fecha)}</small></span><span class="grow"><strong class="${v.cancelada ? 'tachado' : ''}">Ticket ${v.id.slice(0, 8).toUpperCase()} · ${esc(pacTxt(p))}</strong><small>${n} artículo(s): ${esc(v.items.map((l) => l.nombre).join(', ').slice(0, 80))}</small><small>Atendió ${esc((userBy(v.usuarioId) || {}).nombre || '')}</small></span><span class="tag ${v.cancelada ? 'warm' : sinComp ? 'warm' : 'teal'}">${v.cancelada ? 'Cancelada' : esc(v.pago) + (sinComp ? ' · sin comprobante' : '')}</span><span class="tot">${money(v.total)}</span></button>`; }).join('') : empty('Sin ventas en estas fechas.')}
+      ${vs.length ? vs.map((v) => { const p = pac(v.pacienteId); const n = v.items.reduce((s, l) => s + l.q, 0); const d2 = v.pagoDet || {}; const sinComp = v.pago === 'Transferencia' && !d2.comprobante; return `<button class="venta-row lift ${v.cancelada ? 'off' : ''}" data-action="verVenta" data-id="${v.id}"><span class="hora">${esc(v.hora)}<small>${fmtFecha(v.fecha)}</small></span><span class="grow"><strong class="${v.cancelada ? 'tachado' : ''}">Ticket ${v.id.slice(0, 8).toUpperCase()} · ${esc(pacTxt(p))}</strong><small>${n} artículo(s): ${esc(v.items.map((l) => l.nombre).join(', ').slice(0, 80))}</small><small>Atendió ${esc((userBy(v.usuarioId) || {}).nombre || '')}</small></span><span class="tag ${v.cancelada ? 'warm' : sinComp ? 'warm' : 'teal'}">${v.cancelada ? 'Cancelada' : esc(metodoNombre(v.pago)) + (sinComp ? ' · sin comprobante' : '')}</span><span class="tot">${money(v.total)}</span></button>`; }).join('') : empty('Sin ventas en estas fechas.')}
     </div>`;
   }
 };
@@ -292,6 +305,7 @@ export const PARTS = {
 export function turnoCard(t) {
   const p = pac(t.pacienteId); const vet = t.vetId && userBy(t.vetId);
   return `<div class="ecard zoom-sm"><div class="row">${avatarPac(p)}<div class="grow"><strong>${esc(p ? p.mascota : 'Paciente')}</strong><small class="muted">${esc(p ? `${p.especie}${p.raza ? ' · ' + p.raza : ''} · ${p.dueno}` : '')}</small></div></div>
+    <span class="badge ${t.tipo === 'Seguimiento' ? 'teal' : t.tipo === 'Primera vez' ? 'warm' : ''} self-start">${esc(t.tipo || 'Consulta')}</span>
     <small><b>Motivo:</b> ${esc(t.motivo || 'Consulta')}</small>
     <small class="muted">${t.estado === 'espera' ? `Esperando ${minutosDesde(t.llegada)} min` : t.estado === 'consulta' ? `Con ${esc((userBy(t.vetId) || {}).nombre || 'veterinario')}` : `Atendido por ${esc((userBy(t.vetId) || {}).nombre || '')}`}${vet && t.estado === 'espera' ? ` · para ${esc(vet.nombre)}` : ''}</small>
     ${t.estado !== 'terminado' && esVet() ? `<button class="btn sm" data-action="atender" data-id="${t.id}">${t.estado === 'espera' ? 'Atender' : 'Continuar consulta'}</button>` : ''}
@@ -302,7 +316,7 @@ export function turnoCard(t) {
 export function citaRow(c) {
   const p = pac(c.pacienteId);
   const link = p && waLink(p.telefono, fill(st().settings.msgCita, { dueno: p.dueno, mascota: p.mascota, fecha: fmtFecha(c.fecha), hora: c.hora, clinica: st().settings.clinica }));
-  const tag = { Vacuna: 'pink', Consulta: 'teal', Estética: 'blue', Cirugía: 'warm', Otro: '' }[c.tipo] || '';
+  const tag = { Vacuna: 'pink', Consulta: 'teal', Seguimiento: 'teal', Estética: 'blue', Cirugía: 'warm', Otro: '' }[c.tipo] || '';
   return `<div class="cita card ${c.estado === 'Cancelada' ? 'off' : ''}">
     <button class="cita-main" data-action="verPaciente" data-id="${c.pacienteId}"><span class="hora">${esc(c.hora)}</span>${avatarPac(p, 'teal')}<span class="grow"><strong>${esc(p ? pacTxt(p) : 'Paciente eliminado')}</strong><small class="muted block">${esc(c.motivo)}</small></span><span class="tag ${tag}">${esc(c.tipo)}</span><span class="tag ${c.estado === 'Atendida' ? 'teal' : c.estado === 'Cancelada' ? '' : 'warm'}">${esc(c.estado)}</span></button>
     <div class="row wrap">${link && c.estado === 'Pendiente' ? `<a class="btn sm wa" href="${link}" target="_blank" rel="noopener">${icon.wa} Recordar</a>` : ''}${c.estado === 'Pendiente' && p && canAccess('consulta') && c.tipo !== 'Estética' ? `<button class="btn sm warm" data-action="llego" data-id="${c.id}">Llegó · a consulta</button>` : ''}${c.estado === 'Pendiente' ? `<button class="btn sm" data-action="citaEstado" data-id="${c.id}" data-e="Atendida">Atendida</button><button class="btn sm ghost" data-action="citaEstado" data-id="${c.id}" data-e="Cancelada">Cancelar</button>` : `<button class="btn sm ghost" data-action="citaEstado" data-id="${c.id}" data-e="Pendiente">Reabrir</button>`}<button class="btn sm ghost" data-action="nuevaCita" data-cita="${c.id}">Editar</button><button class="btn sm ghost danger-t" data-action="borrarCita" data-id="${c.id}">Eliminar</button></div></div>`;
@@ -312,7 +326,7 @@ export function estCard(t) {
   const p = pac(t.pacienteId); const s = st().get('servicios', t.servicioId);
   const link = p && waLink(p.telefono, fill(st().settings.msgListo, { dueno: p.dueno, mascota: p.mascota, clinica: st().settings.clinica }));
   return `<div class="ecard zoom-sm"><div class="row">${avatarPac(p, 'teal')}<div class="grow"><strong>${esc(p ? p.mascota : '')}</strong><small>${esc(s ? s.nombre : 'Servicio')} · ${money(t.precio)}</small></div></div><small class="muted">${esc(p ? p.dueno : '')}</small>${t.notas ? `<small class="muted">${esc(t.notas)}</small>` : ''}
-    ${t.etapa < 3 ? `<button class="btn sm" data-action="avanzarEst" data-id="${t.id}">Pasar a ${ETAPAS[t.etapa + 1]}</button>` : `
+    ${t.etapa < 1 ? `<button class="btn sm" data-action="avanzarEst" data-id="${t.id}">¡Listo para recoger!</button>` : `
       ${link ? `<a class="btn sm wa" href="${link}" target="_blank" rel="noopener">${icon.wa} Avisar al dueño</a>` : ''}
       ${!t.cobrado && canAccess('venta') ? `<button class="btn sm warm" data-action="cobrarEst" data-id="${t.id}">Cobrar</button>` : t.cobrado ? '<small class="teal-t"><b>Cobrado</b></small>' : '<small class="warm-t"><b>Pasa a caja</b></small>'}
       <button class="btn sm ghost" data-action="entregarEst" data-id="${t.id}">Entregado</button>`}
@@ -348,7 +362,7 @@ export const ADMIN_TABS = {
       <button class="btn warm self-start" data-action="editarUsuario">+ Agregar usuario</button></div>`;
   },
   tema() {
-    const t = tema();
+    const t = tema(); const f = st().settings.fondo || {};
     const mock = { lateral: '<i style="left:0;top:0;bottom:0;width:26%"></i><b style="left:32%;top:10px;right:8px;height:12px"></b><b style="left:32%;top:30px;right:30%;height:30px"></b>', superior: '<i style="left:0;top:0;right:0;height:22%"></i><b style="left:8px;top:24px;right:8px;height:12px"></b><b style="left:8px;top:42px;right:40%;height:20px"></b>', inferior: '<b style="left:8px;top:8px;right:8px;height:12px"></b><b style="left:8px;top:26px;right:40%;height:20px"></b><i style="left:0;right:0;bottom:0;height:22%"></i>' };
     return `<div class="grid g340">
       <div class="card stack"><h3>Color principal</h3>
@@ -358,12 +372,18 @@ export const ADMIN_TABS = {
         <h3>Tamaño de letra y botones</h3><div class="chips">${Object.entries(TAMANOS).map(([k, [n]]) => chip(n, 'setTema', { k: 'tamano', v: k }, t.tamano === k)).join('')}</div>
       </div>
       <div class="card stack"><h3>Tipo de letra</h3>
-        <div class="stack sm">${Object.keys(FUENTES).map((f) => `<button class="opt ${t.fuente === f ? 'on' : ''}" data-action="setTema" data-k="fuente" data-v="${f}" style="font-family:'${f}',var(--font)"><strong>${f}</strong><small>¡Guau! Hoy te esperan 6 colitas felices.</small></button>`).join('')}</div>
+        <div class="stack sm">${Object.keys(FUENTES).map((fu) => `<button class="opt ${t.fuente === fu ? 'on' : ''}" data-action="setTema" data-k="fuente" data-v="${fu}" style="font-family:'${fu}',var(--font)"><strong>${fu}</strong><small>¡Guau! Hoy te esperan 6 colitas felices.</small></button>`).join('')}</div>
       </div>
       <div class="card stack"><h3>Interfaz</h3>
         <div class="ui-opts">${Object.entries(INTERFACES).map(([k, [n, d]]) => `<button class="ui-opt ${interfazActual() === k ? 'on' : ''}" data-action="setTema" data-k="interfaz" data-v="${k}"><span class="mock">${mock[k]}</span><strong>${n}</strong><small class="muted">${d}</small></button>`).join('')}</div>
-        <p class="hint">Los cambios se ven al momento y se guardan para todos los equipos de la clínica.</p>
         <button class="btn ghost self-start" data-action="temaDefecto">Volver al diseño original</button>
+      </div>
+      <div class="card stack fondo-card"><h3>Fondo de la app</h3>
+        <p class="hint">Sube una foto (tu clínica, tu logo, tus pacientes). Ajústala aquí: toca la vista previa para elegir el centro de la imagen.</p>
+        <div class="row wrap"><label class="btn sm ghost file">${icon.camera} ${f.img ? 'Cambiar imagen' : 'Subir imagen'}<input type="file" accept="image/*" data-change="fondoSubir" hidden></label>${f.img ? '<button class="link sm danger-t" data-action="fondoQuitar">Quitar fondo</button>' : ''}</div>
+        ${f.img ? `<button class="fondo-prev" id="fondo-prev" data-action="fondoPunto" aria-label="Elegir el centro de la imagen"><span class="fondo-img"></span><span class="fondo-velo"></span><span class="fondo-cards"><i></i><i></i><i></i></span><span class="fondo-mira" style="left:${f.x}%;top:${f.y}%"></span></button>
+        <div class="chips">${[['cover', 'Cubrir'], ['contain', 'Completa'], ['mosaico', 'Mosaico']].map(([k, n]) => chip(n, 'fondoAjuste', { k }, (f.ajuste || 'cover') === k)).join('')}</div>
+        ${[['zoom', 'Zoom', 100, 250, '%'], ['x', 'Horizontal', 0, 100, '%'], ['y', 'Vertical', 0, 100, '%'], ['blur', 'Desenfoque', 0, 20, 'px'], ['velo', 'Velo para que se lea el texto', 0, 95, '%']].map(([k, n, a, b, u]) => `<label class="field"><span>${n}: <b id="fv-${k}">${f[k]}${u}</b></span><input type="range" min="${a}" max="${b}" value="${f[k]}" data-fondo="${k}" data-u="${u}" data-change="fondoGuardar"></label>`).join('')}` : ''}
       </div></div>`;
   },
   ajustes() {
@@ -372,21 +392,37 @@ export const ADMIN_TABS = {
       <form class="card stack" data-form="clinica"><h3>Datos de la clínica</h3>
         ${field('Logo (sale en tickets, recetas e informes)', pickImg('logo', 'Elegir logo', s.logo))}
         ${field('Nombre', `<input class="input" name="clinica" value="${esc(s.clinica)}" required>`)}
-        ${field('Teléfono', `<input class="input" name="telefono" value="${esc(s.telefono)}">`)}
+        ${field('Teléfono (10 dígitos)', telInput('telefono', s.telefono))}
         ${field('Dirección', `<input class="input" name="direccion" value="${esc(s.direccion)}">`)}
         ${field('Mensaje de recordatorio de cita', `<textarea class="input" name="msgCita" rows="3">${esc(s.msgCita)}</textarea>`)}
         ${field('Mensaje con el ticket por WhatsApp', `<textarea class="input" name="msgTicket" rows="2">${esc(s.msgTicket)}</textarea>`)}
         ${field('Mensaje “ya está listo” (estética)', `<textarea class="input" name="msgListo" rows="2">${esc(s.msgListo)}</textarea>`)}
         <button class="btn" type="submit">Guardar</button></form>
       <div class="stack">
+        <div class="card stack"><h3>Terminales bancarias</h3>
+          <p class="hint">La comisión se descuenta sola en la contabilidad como egreso.</p>
+          ${terminales().map((x) => `<div class="row wrap"><strong class="grow">${esc(x.nombre)}</strong><span class="badge">${x.comision}% comisión</span><button class="btn sm ghost" data-action="quitarTerminal" data-id="${x.id}" aria-label="Quitar ${esc(x.nombre)}">✕</button></div>`).join('')}
+          <form data-form="terminal" class="row wrap"><input class="input grow" name="nombre" placeholder="Nombre (ej. Clip, Mercado Pago, BBVA)" required aria-label="Nombre de la terminal"><input class="input xs2" name="comision" type="number" step="0.01" min="0" max="15" placeholder="% com." required aria-label="Comisión en por ciento"><button class="btn sm" type="submit">Agregar</button></form>
+        </div>
         <div class="card stack"><h3>Versión contratada</h3>
           ${esDueno() && st().modo !== 'supabase' ? `<div class="stack sm">${Object.entries(EDICIONES).map(([k, v]) => `<button class="opt ${ed() === k ? 'on' : ''}" data-action="setEdicion" data-k="${k}"><strong>${v.nombre}</strong><small>${v.desc}</small></button>`).join('')}</div><p class="hint">Modo demo: cambia de versión para probarlas. Con Supabase la versión la fija la licencia.</p>` : `<p><b>${EDICIONES[ed()].nombre}</b>: ${EDICIONES[ed()].desc}</p>${st().modo === 'supabase' ? '<p class="hint">Para cambiar de versión, contacta a ISA Soporte.</p>' : ''}`}
-        </div>
-        <div class="card stack"><h3>Respaldo de datos</h3>
-          <p class="muted">Modo de guardado: <b>${st().modo === 'supabase' ? 'Nube (Supabase)' : 'Este navegador'}</b>.${st().modo !== 'supabase' ? ' Haz un respaldo seguido: si se borran los datos del navegador, se pierde la información. El respaldo incluye las fotos.' : ''}</p>
-          <div class="row wrap"><button class="btn ghost" data-action="respaldo">${icon.download} Descargar respaldo</button>
-          <label class="btn ghost file">Restaurar respaldo<input type="file" accept="application/json,.json" data-change="restaurar" hidden></label></div>
-          ${esDueno() && s.demo ? '<button class="btn danger" data-action="borrarDemo">Borrar datos de ejemplo y empezar</button>' : ''}
         </div></div></div>`;
+  },
+  respaldo() {
+    const s = st().settings;
+    return `<div class="card stack narrow"><h3>Respaldo de datos</h3>
+      <p class="muted">Modo de guardado: <b>${st().modo === 'supabase' ? 'Nube (Supabase)' : 'Este navegador'}</b>.${st().modo !== 'supabase' ? ' Haz un respaldo seguido: si se borran los datos del navegador, se pierde la información. El respaldo incluye las fotos.' : ''}</p>
+      <div class="row wrap"><button class="btn ghost" data-action="respaldo">${icon.download} Descargar respaldo</button>
+      <label class="btn ghost file">Restaurar respaldo<input type="file" accept="application/json,.json" data-change="restaurar" hidden></label></div>
+      ${esDueno() && s.demo ? '<button class="btn danger self-start" data-action="borrarDemo">Borrar datos de ejemplo y empezar</button>' : ''}</div>`;
+  },
+  ayuda() {
+    return `<div class="grid g340">
+      <div class="card stack"><h3>Recorrido de introducción</h3><p class="muted">Un paseo de un minuto por lo más importante de la app.</p>
+        <button class="btn self-start" data-action="tour">Ver recorrido</button>
+        ${isAdmin() ? `<div class="row"><span class="grow">Mostrarlo a cada usuario nuevo la primera vez que entra</span>${toggleBtn(st().settings.tour !== false, 'toggleTour', {}, 'Sí', 'No')}</div>` : ''}
+        <p class="hint">PatitaVet versión ${esc(CONFIG.VERSION)} · ISA Soporte</p></div>
+      <div class="card stack"><h3>Preguntas frecuentes</h3>
+        <div class="faq">${FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}</div></div></div>`;
   }
 };

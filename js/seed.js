@@ -1,6 +1,8 @@
 // Datos de ejemplo para la demo. Se pueden borrar desde Administración › Ajustes.
 import { pinHash, uid, hoy, addDays } from './util.js';
 
+export const VACUNAS_BASE = [['v-rabia', 'Vacuna antirrábica', 250], ['v-sextuple', 'Vacuna séxtuple (perro)', 450], ['v-parvo', 'Vacuna parvovirus (cachorro)', 350], ['v-bordetella', 'Vacuna Bordetella (tos de las perreras)', 380], ['v-triple', 'Vacuna triple felina', 400], ['v-leucemia', 'Vacuna leucemia felina', 450]];
+
 export async function semilla(db) {
   const h = hoy();
   const mes = h.slice(0, 8);
@@ -50,14 +52,15 @@ export async function semilla(db) {
   const S = (id, nombre, precio, rubro) => ({ id, nombre, precio, rubro, activo: true });
   db.servicios = [
     S('s-consulta', 'Consulta general', 350, 'Consultas'),
-    S('s-vacuna', 'Aplicación de vacuna', 300, 'Consultas'),
+    S('s-revision', 'Revisión de seguimiento', 200, 'Consultas'),
     S('s-desp', 'Desparasitación', 150, 'Consultas'),
     S('s-bano-ch', 'Baño talla chica', 180, 'Estética'),
     S('s-bano-md', 'Baño talla mediana', 250, 'Estética'),
     S('s-bano-gr', 'Baño talla grande', 320, 'Estética'),
     S('s-corte', 'Corte de pelo', 200, 'Estética'),
     S('s-unas', 'Corte de uñas', 80, 'Estética'),
-    S('s-hosp-dia', 'Hospitalización por día', 600, 'Hospital')
+    S('s-hosp-dia', 'Hospitalización por día', 600, 'Hospital'),
+    ...VACUNAS_BASE.map(([id, n, pr]) => S(id, n, pr, 'Vacunas'))
   ];
   db.jaulas = ['Jaula 1', 'Jaula 2', 'Jaula 3', 'Jaula 4', 'Jaula 5', 'Jaula 6'].map((nombre, i) => ({ id: 'j-' + (i + 1), nombre }));
   db.internados = [{
@@ -68,7 +71,7 @@ export async function semilla(db) {
   }];
   db.estetica = [
     { id: uid(), pacienteId: 'p-canela', servicioId: 's-bano-ch', precio: 180, etapa: 0, fecha: h, notas: '', cobrado: false, entregado: false },
-    { id: uid(), pacienteId: 'p-firulais', servicioId: 's-bano-md', precio: 250, etapa: 2, fecha: h, notas: 'Shampoo medicado', cobrado: false, entregado: false }
+    { id: uid(), pacienteId: 'p-firulais', servicioId: 's-bano-md', precio: 250, etapa: 1, fecha: h, notas: 'Shampoo medicado', cobrado: false, entregado: false }
   ];
   db.fidelidad = [
     { id: 'f-banos', nombre: 'Baños', aplicaA: 'Estética', sellos: 10, premio: 'El baño 11 es gratis', activo: true },
@@ -76,6 +79,8 @@ export async function semilla(db) {
     { id: 'f-cons', nombre: 'Consultas', aplicaA: 'Consultas', sellos: 4, premio: 'Desparasitación de regalo', activo: false }
   ];
   db.pacientes[0].sellos = { 'f-banos': 7 };
+  db.pacientes[1].seguimiento = { fecha: addDays(h, 2), motivo: 'Revisión de otitis', desde: addDays(h, -5) };
+  db.pacientes[0].telefono = '';
   db.pacientes[3].sellos = { 'f-banos': 9 };
   db.ventas = [
     { id: uid(), fecha: mes + '01', hora: '11:20', usuarioId: 'u-carla', pacienteId: 'p-luna', pago: 'Tarjeta', pagoDet: { metodo: 'Tarjeta', recibido: 840, cambio: 0, referencia: '', ultimos: '' }, items: [{ tipo: 'producto', refId: 'pr-2', nombre: 'Croquetas gatito 1.5 kg', rubro: 'Productos', q: 2, precio: 245, desc: 0 }, { tipo: 'servicio', refId: 's-consulta', nombre: 'Consulta general', rubro: 'Consultas', q: 1, precio: 350, desc: 0 }], subtotal: 840, descuento: 0, total: 840 },
@@ -85,7 +90,7 @@ export async function semilla(db) {
     { id: uid(), fecha: mes + '01', concepto: 'Renta del local', categoria: 'Renta', monto: 9000, usuarioId: 'u-dueno' },
     { id: uid(), fecha: mes + '01', concepto: 'Compra de alimento a proveedor', categoria: 'Proveedores', monto: 6200, usuarioId: 'u-dueno' }
   ];
-  db.turnos = [{ id: uid(), pacienteId: 'p-luna', motivo: 'Revisión de oído (seguimiento)', vetId: '', estado: 'espera', llegada: new Date(Date.now() - 12 * 60000).toISOString(), fecha: h, creadoPor: 'u-carla' }];
+  db.turnos = [{ id: uid(), pacienteId: 'p-luna', tipo: 'Seguimiento', motivo: 'Revisión de oído (seguimiento)', vetId: '', estado: 'espera', llegada: new Date(Date.now() - 12 * 60000).toISOString(), fecha: h, creadoPor: 'u-carla' }];
   db.cobros = [];
   db.settings.clinica = 'Veterinaria Demo';
   db.settings.demo = true;

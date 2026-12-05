@@ -2,7 +2,7 @@
 import { esc, money, hoy, addDays, diffDays, fmtFecha, waLink, patita, icon } from './util.js';
 import {
   st, ui, hasEst, esDueno, isAdmin, esVet, canAccess, pac, pacTxt, userBy, byHora, lineTotal, precioFinal, CATS, jaulaNombre, ROLES,
-  img, avatar, avatarPac, chip, toggleBtn, pacOptions, field, pickImg, openModal
+  img, avatar, avatarPac, chip, toggleBtn, pacOptions, field, pickImg, openModal, telInput, METODOS, metodoNombre, terminales, serviciosVisibles
 } from './core.js';
 import { ticketWA } from './docs.js';
 
@@ -54,7 +54,7 @@ export function modalPacienteForm(id) {
       ${field('Edad', `<input class="input" name="edad" placeholder="Ej. 3 años" value="${esc(p.edad)}">`)}${field('Peso (kg)', `<input class="input" name="peso" inputmode="decimal" value="${esc(p.peso)}">`)}</div>
       ${field('Alergias', `<input class="input" name="alergias" value="${esc(p.alergias)}">`)}
       <h3>Dueño</h3>
-      <div class="grid g2">${field('Nombre del dueño *', `<input class="input" name="dueno" required value="${esc(p.dueno)}">`)}${field('WhatsApp (10 dígitos)', `<input class="input" name="telefono" type="tel" inputmode="tel" value="${esc(p.telefono)}">`)}
+      <div class="grid g2">${field('Nombre del dueño *', `<input class="input" name="dueno" required value="${esc(p.dueno)}">`)}${field('WhatsApp (10 dígitos)', telInput('telefono', p.telefono))}
       ${field('Correo', `<input class="input" name="correo" type="email" value="${esc(p.correo)}">`)}</div>
       ${field('Notas', `<textarea class="input" name="notas" rows="2">${esc(p.notas)}</textarea>`)}
       <label class="check"><input type="checkbox" name="promos" ${p.promos ? 'checked' : ''}><span>Acepta recibir promociones por WhatsApp. Se le informó el aviso de privacidad de ${esc(st().settings.clinica)}.</span></label>
@@ -65,11 +65,12 @@ export function modalPacienteForm(id) {
 }
 
 // Mandar a un paciente ya registrado a la sala de espera
-export function modalTurno(pacId) {
+export function modalTurno(pacId, tipo = 'Consulta', motivo = '') {
   const vets = st().all('users').filter((u) => u.activo !== false && (u.rol === 'vet' || (u.rol === 'admin' && u.cedula)));
   openModal(() => `<h2>Pasar a consulta</h2><form data-form="turno" class="stack">
     ${field('Paciente', `<select class="input" name="pacienteId" required>${pacOptions(pacId || '')}</select>`)}
-    ${field('Motivo', '<input class="input" name="motivo" placeholder="Ej. Revisión, vacuna, cojea de una pata">')}
+    ${field('Tipo de visita', `<select class="input" name="tipo">${['Consulta', 'Seguimiento', 'Vacunación', 'Urgencia'].map((x) => `<option ${x === tipo ? 'selected' : ''}>${x}</option>`).join('')}</select>`)}
+    ${field('Motivo', `<input class="input" name="motivo" value="${esc(motivo === 'Consulta' ? '' : motivo)}" placeholder="Ej. Revisión, vacuna, cojea de una pata">`)}
     ${field('Veterinario', `<select class="input" name="vetId"><option value="">El que esté libre</option>${vets.map((v) => `<option value="${v.id}">${esc(v.nombre)}</option>`).join('')}</select>`)}
     <button class="btn warm" type="submit">Mandar a sala de espera</button></form>`);
 }
@@ -77,16 +78,18 @@ export function modalTurno(pacId) {
 // ───────── Consulta del veterinario ─────────
 export function modalConsulta(turnoId) {
   const t = st().get('turnos', turnoId); const p = pac(t.pacienteId);
-  const srv = st().all('servicios').filter((s) => s.activo !== false && s.rubro === 'Consultas');
   const c = t.borrador || {};
-  openModal(() => `<div class="m-head">${avatarPac(p, 'xl teal')}<div><h2>Consulta · ${esc(p.mascota)}</h2><p class="muted">Llegó ${new Date(t.llegada).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · registró ${esc((userBy(t.creadoPor) || {}).nombre || 'recepción')}</p></div></div>
+  const base = st().all('servicios').find((x) => x.id === (t.tipo === 'Seguimiento' ? 's-revision' : 's-consulta') && x.activo !== false) || st().all('servicios').find((x) => x.rubro === 'Consultas' && x.activo !== false);
+  ui.cons = { turnoId, panel: '', q: '', lineas: c.lineas ? c.lineas.map((l) => ({ ...l })) : base ? [lineaDe('servicio', base)] : [] };
+  const seg = p.seguimiento || {};
+  openModal(() => `<div class="m-head">${avatarPac(p, 'xl teal')}<div><h2>Consulta · ${esc(p.mascota)}</h2><p class="muted"><span class="badge ${t.tipo === 'Seguimiento' ? 'teal' : 'warm'}">${esc(t.tipo || 'Consulta')}</span> Llegó ${new Date(t.llegada).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · registró ${esc((userBy(t.creadoPor) || {}).nombre || 'recepción')}</p></div></div>
     <form data-form="consulta" data-id="${t.id}" class="stack">
       <div class="grid g340">
         <div class="stack sm"><h3>Datos del paciente <small class="muted">(puedes corregirlos)</small></h3>
           <div class="grid g2">${field('Mascota', `<input class="input" name="mascota" required value="${esc(p.mascota)}">`)}${field('Especie', `<select class="input" name="especie">${['Perro', 'Gato', 'Ave', 'Conejo', 'Roedor', 'Reptil', 'Otro'].map((e) => `<option ${p.especie === e ? 'selected' : ''}>${e}</option>`).join('')}</select>`)}
           ${field('Raza', `<input class="input" name="raza" value="${esc(p.raza || '')}">`)}${field('Sexo', `<select class="input" name="sexo"><option value="">—</option>${['Macho', 'Hembra'].map((e) => `<option ${p.sexo === e ? 'selected' : ''}>${e}</option>`).join('')}</select>`)}
           ${field('Edad', `<input class="input" name="edad" value="${esc(p.edad || '')}">`)}${field('Dueño', `<input class="input" name="dueno" required value="${esc(p.dueno)}">`)}
-          ${field('WhatsApp', `<input class="input" name="telefono" type="tel" value="${esc(p.telefono || '')}">`)}${field('Alergias', `<input class="input" name="alergias" value="${esc(p.alergias || '')}">`)}</div>
+          ${field('WhatsApp (10 dígitos)', telInput('telefono', p.telefono))}${field('Alergias', `<input class="input" name="alergias" value="${esc(p.alergias || '')}">`)}</div>
         </div>
         <div class="stack sm"><h3>Exploración</h3>
           ${field('Motivo de consulta', `<input class="input" name="motivo" value="${esc(c.motivo ?? t.motivo ?? '')}">`)}
@@ -96,18 +99,49 @@ export function modalConsulta(turnoId) {
       </div>
       <div class="grid g2">${field('Diagnóstico', `<textarea class="input" name="diagnostico" rows="2">${esc(c.diagnostico || '')}</textarea>`)}${field('Tratamiento e indicaciones', `<textarea class="input" name="tratamiento" rows="2">${esc(c.tratamiento || '')}</textarea>`)}</div>
       ${field('Fotos o estudios (radiografías, heridas, análisis)', pickImg('consulta', 'Agregar fotos', '', true))}
-      <div class="box stack sm"><small class="lbl">Cobrar en caja</small>
-        <div class="chips">${srv.map((s, i) => `<label class="chip chk" style="display:inline-flex;align-items:center;gap:8px"><input type="checkbox" name="srv" value="${s.id}" ${i === 0 ? 'checked' : ''} style="accent-color:var(--teal)">${esc(s.nombre)} · ${money(s.precio)}</label>`).join('')}</div>
-        <small class="muted">Se manda a caja como “Por cobrar”; la cajera lo carga con un toque.</small></div>
+      <div class="box stack sm"><div class="row wrap"><small class="lbl grow">Servicios, vacunas y productos para cobrar</small></div><div id="part-cargos">${cargosHTML()}</div></div>
+      <div class="box stack sm"><label class="check"><input type="checkbox" name="seguimiento" ${c.seguimiento || seg.fecha ? 'checked' : ''}><span><b>Requiere seguimiento</b>: aparecerá en Recepción › Seguimiento.</span></label>
+        <div class="grid g2">${field('Fecha de revisión', `<input class="input" type="date" name="segFecha" value="${esc(c.segFecha || (seg.fecha && seg.fecha >= hoy() ? seg.fecha : addDays(hoy(), 7)))}">`)}${field('Motivo del seguimiento', `<input class="input" name="segMotivo" value="${esc(c.segMotivo || seg.motivo || '')}" placeholder="Ej. Revisar herida, control de peso">`)}</div>
+        <label class="check"><input type="checkbox" name="segCita" checked><span>Agendar la cita de revisión</span></label></div>
       <label class="check"><input type="checkbox" name="receta"><span>Hacer receta al terminar</span></label>
       <div class="row end"><button class="btn ghost" type="button" data-action="guardarBorrador" data-id="${t.id}">Guardar y seguir después</button><button class="btn" type="submit">Terminar consulta</button></div>
     </form>`, 'wide');
 }
+// Línea de cobro a partir de un servicio o producto
+export function lineaDe(tipo, x) {
+  const l = tipo === 'producto'
+    ? { key: 'p-' + x.id, tipo, refId: x.id, nombre: x.nombre, precio: precioFinal(x), q: 1, desc: 0, rubro: 'Productos', cat: x.cat, grupo: x.grupo || '' }
+    : { key: 's-' + x.id, tipo, refId: x.id, nombre: x.nombre, precio: x.precio, q: 1, desc: 0, rubro: x.rubro };
+  if (tipo === 'servicio' && x.rubro === 'Vacunas') { l.vacuna = true; l.proxima = addDays(hoy(), /parvo|cachorro/i.test(x.nombre) ? 21 : 365); l.agendar = true; }
+  return l;
+}
+export function cargosHTML() {
+  const c = ui.cons; if (!c) return '';
+  const tiene = (tipo, id) => c.lineas.some((l) => l.tipo === tipo && l.refId === id);
+  const consultas = st().all('servicios').filter((s) => s.activo !== false && s.rubro === 'Consultas');
+  const vacunas = st().all('servicios').filter((s) => s.activo !== false && s.rubro === 'Vacunas');
+  const total = c.lineas.reduce((a, l) => a + lineTotal(l), 0);
+  return `<div class="chips">${consultas.map((s) => `<button type="button" class="chip ${tiene('servicio', s.id) ? 'on' : ''}" data-action="consToggle" data-tipo="servicio" data-id="${s.id}" aria-pressed="${tiene('servicio', s.id)}">${esc(s.nombre)} · ${money(s.precio)}</button>`).join('')}</div>
+    <div class="row wrap"><button type="button" class="btn ${c.panel === 'vac' ? '' : 'ghost'}" data-action="consPanel" data-p="vac" aria-expanded="${c.panel === 'vac'}">${patita(c.panel === 'vac' ? '#FFFFFF' : '#0F766E', c.panel === 'vac' ? '#0F766E' : '#FFFFFF', 22)} Vacunación</button><button type="button" class="btn ${c.panel === 'mas' ? '' : 'ghost'}" data-action="consPanel" data-p="mas" aria-expanded="${c.panel === 'mas'}">${icon.plus} Agregar servicio o producto</button></div>
+    ${c.panel === 'vac' ? `<div class="sub-panel zoom-sm">${vacunas.length ? vacunas.map((v) => `<div class="row"><span class="grow"><strong>${esc(v.nombre)}</strong></span><b class="teal-t">${money(v.precio)}</b><button type="button" class="btn sm ${tiene('servicio', v.id) ? 'warm' : ''}" data-action="consToggle" data-tipo="servicio" data-id="${v.id}">${tiene('servicio', v.id) ? 'Quitar' : 'Aplicar'}</button></div>`).join('') : '<p class="hint">No hay vacunas en el catálogo. Agrégalas en Venta › Servicios y precios con el rubro “Vacunas”.</p>'}</div>` : ''}
+    ${c.panel === 'mas' ? `<div class="sub-panel zoom-sm"><label class="search">${icon.search}<input type="search" data-cons-q placeholder="Busca servicio o producto" value="${esc(c.q)}" aria-label="Buscar servicio o producto"></label><div id="part-consmas">${consMasHTML()}</div></div>` : ''}
+    ${c.lineas.length ? `<div class="stack sm">${c.lineas.map((l, i) => `<div class="cons-linea"><div class="row"><span class="grow"><strong>${esc(l.nombre)}</strong><small class="muted block">${l.vacuna ? 'Vacuna' : l.tipo === 'producto' ? 'Producto' : 'Servicio'} · ${money(l.precio)}</small></span><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="-1" aria-label="Quitar uno">−</button><b class="qty">${l.q}</b><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="1" aria-label="Agregar uno">+</button></div>
+      ${l.vacuna ? `<div class="row wrap"><label class="field"><span>Próxima aplicación</span><input class="input w-auto" type="date" value="${esc(l.proxima || '')}" data-cons-prox="${i}"></label><label class="check"><input type="checkbox" ${l.agendar ? 'checked' : ''} data-cons-agendar="${i}"><span>Agendar cita</span></label></div>` : ''}</div>`).join('')}
+      <div class="sum total"><span>Total a cobrar en caja</span><b>${money(total)}</b></div></div>` : '<p class="hint">Sin cargos: no se mandará nada a caja.</p>'}`;
+}
+export function consMasHTML() {
+  const q = (ui.cons.q || '').trim().toLowerCase();
+  const srv = serviciosVisibles().filter((s) => s.rubro !== 'Vacunas' && (!q || s.nombre.toLowerCase().includes(q)));
+  const prods = st().all('productos').filter((p) => p.activo !== false && p.stock > 0 && (!q || p.nombre.toLowerCase().includes(q)));
+  const fila = (tipo, x, sub) => `<div class="row"><span class="grow"><strong>${esc(x.nombre)}</strong><small class="muted block">${sub}</small></span><b>${money(tipo === 'producto' ? precioFinal(x) : x.precio)}</b><button type="button" class="btn sm" data-action="consAdd" data-tipo="${tipo}" data-id="${x.id}">Agregar</button></div>`;
+  const out = srv.slice(0, 8).map((s) => fila('servicio', s, 'Servicio · ' + s.rubro)).concat(prods.slice(0, 8).map((p) => fila('producto', p, `${p.cat} · ${p.stock} en existencia`)));
+  return out.length ? `<div class="stack sm">${out.join('')}</div>` : '<p class="hint">Sin resultados.</p>';
+}
 
 // ───────── Cita ─────────
-export function modalCita(citaId, pacId) {
-  const c = citaId ? st().get('citas', citaId) : { pacienteId: pacId || '', fecha: ui.agendaFecha < hoy() ? hoy() : ui.agendaFecha, hora: '10:00', tipo: 'Consulta', motivo: '' };
-  const tipos = ['Consulta', 'Vacuna', 'Cirugía', 'Otro'].concat(hasEst() ? ['Estética'] : []);
+export function modalCita(citaId, pacId, preset = {}) {
+  const c = citaId ? st().get('citas', citaId) : { pacienteId: pacId || '', fecha: preset.fecha || (ui.agendaFecha < hoy() ? hoy() : ui.agendaFecha), hora: '10:00', tipo: preset.tipo || 'Consulta', motivo: preset.motivo || '' };
+  const tipos = ['Consulta', 'Seguimiento', 'Vacuna', 'Cirugía', 'Otro'].concat(hasEst() ? ['Estética'] : []);
   openModal(() => `<h2>${citaId ? 'Editar cita' : 'Nueva cita'}</h2><form data-form="cita" data-id="${citaId || ''}" class="stack">
     ${field('Paciente', `<select class="input" name="pacienteId" required>${pacOptions(c.pacienteId)}</select>`)}
     <div class="grid g2">${field('Fecha', `<input class="input" type="date" name="fecha" value="${c.fecha}" required>`)}${field('Hora', `<input class="input" type="time" name="hora" value="${c.hora}" required>`)}</div>
@@ -182,19 +216,23 @@ export function modalCambiarPin(forzado) {
 export const totalCanasta = () => ui.cart.reduce((a, l) => a + lineTotal(l), 0);
 export function modalCobro() {
   const total = totalCanasta();
-  ui.cobro = ui.cobro || { metodo: ui.pago || 'Efectivo', recibido: '', referencia: '', ultimos: '', folio: '' };
+  ui.cobro = ui.cobro || { metodo: METODOS.includes(ui.pago) ? ui.pago : 'Efectivo', recibido: '', referencia: '', ultimos: '', folio: '', terminal: terminales()[0].id, tarjetaTipo: 'Débito' };
   const conReceta = ui.cart.some((l) => l.grupo === 'I' || l.grupo === 'II');
   openModal(() => {
     const c = ui.cobro;
     const sugeridos = [...new Set([total, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100, 200, 500, 1000].filter((v) => v >= total))].sort((a, b) => a - b).slice(0, 5);
     return `<h2>Cobrar</h2>
       <div class="pay-total"><span>Total a cobrar</span><b>${money(total)}</b></div>
-      <div class="chips g3c">${['Efectivo', 'Tarjeta', 'Transferencia'].map((m) => chip(m, 'cobroMetodo', { m }, c.metodo === m)).join('')}</div>
+      <div class="chips g3c">${METODOS.map((m) => chip(metodoNombre(m), 'cobroMetodo', { m }, c.metodo === m)).join('')}</div>
       ${c.metodo === 'Efectivo' ? `
         ${field('¿Con cuánto paga?', `<input class="input big" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.recibido)}" data-cobro="recibido" placeholder="${total.toFixed(2)}">`)}
         <div class="quickcash">${sugeridos.map((v) => `<button class="chip" data-action="cobroRapido" data-v="${v}">${v === total ? 'Exacto' : money(v)}</button>`).join('')}</div>
         <div id="part-cambio">${cambioHTML()}</div>` : ''}
-      ${c.metodo === 'Tarjeta' ? `<div class="grid g2">${field('Últimos 4 dígitos (opcional)', `<input class="input" inputmode="numeric" maxlength="4" value="${esc(c.ultimos)}" data-cobro="ultimos">`)}${field('Número de autorización (opcional)', `<input class="input" value="${esc(c.referencia)}" data-cobro="referencia">`)}</div>` : ''}
+      ${c.metodo === 'Terminal' ? (() => { const ts = terminales(); const term = ts.find((x) => x.id === c.terminal) || ts[0]; return `
+        ${ts.length > 1 ? `<div class="chips">${ts.map((x) => chip(x.nombre, 'cobroTerminal', { id: x.id }, term.id === x.id)).join('')}</div>` : `<p class="muted">${esc(term.nombre)}</p>`}
+        <div class="chips">${['Débito', 'Crédito'].map((x) => chip(x, 'cobroTarjeta', { v: x }, c.tarjetaTipo === x)).join('')}</div>
+        <div class="grid g2">${field('Últimos 4 dígitos', `<input class="input" inputmode="numeric" maxlength="4" value="${esc(c.ultimos)}" data-cobro="ultimos" data-solo-num="4">`)}${field('Número de autorización', `<input class="input" value="${esc(c.referencia)}" data-cobro="referencia">`)}</div>
+        <p class="hint">Cobra ${money(total)} en la terminal. Comisión aproximada: ${money(total * (Number(term.comision) || 0) / 100)} (${term.comision}%).</p>`; })() : ''}
       ${c.metodo === 'Transferencia' ? `${field('Referencia o clave de rastreo', `<input class="input" value="${esc(c.referencia)}" data-cobro="referencia">`)}
         ${field('Comprobante de la transferencia', pickImg('comprobante', 'Foto del comprobante'))}
         <p class="hint">El comprobante queda guardado en la venta. Después solo el dueño lo puede cambiar.</p>` : ''}
@@ -212,17 +250,19 @@ export function modalResultadoVenta(v) {
   openModal(() => `<h2>¡Venta registrada, cola feliz!</h2>
     <div class="resumen-pago">
       <div class="big"><small>Total</small><b>${money(v.total)}</b></div>
-      <div><small>Forma de pago</small><b>${esc(v.pago)}</b></div>
+      <div><small>Forma de pago</small><b>${esc(metodoNombre(v.pago))}</b></div>
       ${v.pago === 'Efectivo' ? `<div><small>Recibido</small><b>${money(d.recibido || v.total)}</b></div><div class="big"><small>Cambio</small><b>${money(d.cambio || 0)}</b></div>` : ''}
       ${d.referencia ? `<div><small>Referencia</small><b style="font-size:16px">${esc(d.referencia)}</b></div>` : ''}
-      ${d.ultimos ? `<div><small>Tarjeta</small><b>****${esc(d.ultimos)}</b></div>` : ''}
+      ${d.ultimos ? `<div><small>Tarjeta${d.tarjetaTipo ? ' ' + esc(d.tarjetaTipo.toLowerCase()) : ''}</small><b>****${esc(d.ultimos)}</b></div>` : ''}
+      ${d.terminal ? `<div><small>Terminal</small><b style="font-size:16px">${esc(d.terminal)}</b></div>` : ''}
       <div><small>Ticket</small><b style="font-size:16px">${v.id.slice(0, 8).toUpperCase()}</b></div>
       ${v.descuento ? `<div><small>Descuentos</small><b class="warm-t">${money(v.descuento)}</b></div>` : ''}
     </div>
     ${d.comprobante ? `<div class="row"><span class="avatar lg">${img(d.comprobante, 'Comprobante')}</span><small class="muted">Comprobante guardado</small></div>` : v.pago === 'Transferencia' ? '<div class="alert">Venta por transferencia sin comprobante: el dueño puede agregarlo en Ventas.</div>' : ''}
     ${(v.premios || []).map((x) => `<div class="alert">${esc(x)}</div>`).join('')}
+    ${v.items.filter((l) => l.vacuna && l.proxima).map((l) => `<div class="row wrap box"><span class="grow"><b>${esc(l.nombre)}</b><small class="muted block">Siguiente aplicación: ${fmtFecha(l.proxima)}</small></span>${l.agendada ? '<span class="badge teal">Ya agendada</span>' : `<button class="btn sm" data-action="nuevaCita" data-pac="${v.pacienteId}" data-fecha="${l.proxima}" data-tipo="Vacuna" data-motivo="${esc('Refuerzo: ' + l.nombre)}">Agendar próxima vacuna</button>`}</div>`).join('')}
     <div class="box stack sm"><small class="lbl">Enviar ticket por WhatsApp</small>
-      ${p && p.telefono ? `<a class="btn wa self-start" href="${ticketWA(v, p.telefono)}" target="_blank" rel="noopener">${icon.wa} Enviar a ${esc(p.dueno)} (${esc(p.telefono)})</a>` : `<form data-form="waTicket" data-id="${v.id}" class="row wrap"><input class="input grow" type="tel" inputmode="tel" name="tel" placeholder="WhatsApp del cliente (10 dígitos)" required aria-label="WhatsApp del cliente"><button class="btn wa" type="submit">${icon.wa} Enviar</button></form>`}
+      ${p && p.telefono ? `<a class="btn wa self-start" href="${ticketWA(v, p.telefono)}" target="_blank" rel="noopener">${icon.wa} Enviar a ${esc(p.dueno)} (${esc(p.telefono)})</a>` : `<form data-form="waTicket" data-id="${v.id}" class="row wrap"><span class="grow">${telInput('tel', '', true).replace('placeholder="10 dígitos"', 'placeholder="WhatsApp del cliente (10 dígitos)" aria-label="WhatsApp del cliente"')}</span><button class="btn wa" type="submit">${icon.wa} Enviar</button></form>`}
     </div>
     <div class="row end"><button class="btn ghost" data-action="previewTicket" data-id="${v.id}">${icon.print} Ver e imprimir ticket</button><button class="btn" data-action="closeModal">Nueva venta</button></div>`);
 }
@@ -239,7 +279,8 @@ export function modalVenta(id) {
       </tbody></table></div>
       <div class="resumen-pago">
         <div><small>Subtotal</small><b>${money(v.subtotal)}</b></div><div><small>Descuentos</small><b class="warm-t">${money(v.descuento || 0)}</b></div><div class="big"><small>Total</small><b>${money(v.total)}</b></div>
-        <div><small>Forma de pago</small><b>${esc(v.pago)}</b></div>
+        <div><small>Forma de pago</small><b>${esc(metodoNombre(v.pago))}</b></div>
+        ${d.terminal ? `<div><small>Terminal</small><b style="font-size:16px">${esc(d.terminal)}${d.tarjetaTipo ? ' · ' + esc(d.tarjetaTipo) : ''}</b></div>` : ''}${d.comision ? `<div><small>Comisión terminal</small><b class="warm-t">${money(d.comision)}</b></div>` : ''}
         ${v.pago === 'Efectivo' && d.recibido ? `<div><small>Recibido</small><b>${money(d.recibido)}</b></div><div><small>Cambio</small><b>${money(d.cambio || 0)}</b></div>` : ''}
         ${d.referencia ? `<div><small>Referencia</small><b style="font-size:16px">${esc(d.referencia)}</b></div>` : ''}${d.ultimos ? `<div><small>Tarjeta</small><b>****${esc(d.ultimos)}</b></div>` : ''}${v.folioReceta ? `<div><small>Receta</small><b style="font-size:16px">Folio ${esc(v.folioReceta)}</b></div>` : ''}
       </div>
@@ -248,7 +289,7 @@ export function modalVenta(id) {
         ${esDueno() ? `${pickImg('comprobanteVenta', d.comprobante ? 'Cambiar comprobante' : 'Agregar comprobante')}${d.comprobante ? `<button class="link sm danger-t self-start" data-action="quitarComprobante" data-id="${v.id}">Quitar comprobante</button>` : ''}` : '<small class="muted">Solo el dueño puede cambiar el comprobante.</small>'}
       </div>` : ''}
       <div class="row wrap end">
-        ${p && p.telefono ? `<a class="btn wa" href="${ticketWA(v, p.telefono)}" target="_blank" rel="noopener">${icon.wa} Reenviar ticket</a>` : `<form data-form="waTicket" data-id="${v.id}" class="row"><input class="input" type="tel" name="tel" placeholder="WhatsApp" required aria-label="WhatsApp"><button class="btn wa" type="submit">${icon.wa}</button></form>`}
+        ${p && p.telefono ? `<a class="btn wa" href="${ticketWA(v, p.telefono)}" target="_blank" rel="noopener">${icon.wa} Reenviar ticket</a>` : `<form data-form="waTicket" data-id="${v.id}" class="row">${telInput('tel', '', true).replace('placeholder="10 dígitos"', 'placeholder="WhatsApp (10 dígitos)" aria-label="WhatsApp del cliente"')}<button class="btn wa" type="submit">${icon.wa}</button></form>`}
         <button class="btn ghost" data-action="previewTicket" data-id="${v.id}">${icon.print} Ticket</button>
         ${esDueno() && !v.cancelada ? `<button class="btn danger" data-action="cancelarVenta" data-id="${v.id}">Cancelar venta</button>` : ''}
       </div>`;
@@ -257,5 +298,5 @@ export function modalVenta(id) {
 
 export function modalPerfil() {
   openModal(() => `<div class="m-head">${avatar((ui.user.nombre || '?')[0], 'xl')}<div><h2>${esc(ui.user.nombre)}</h2><p class="muted">${esc(ROLES[ui.user.rol])}${isAdmin() ? ' · acceso administrativo' : ''}</p></div></div>
-    <div class="stack"><button class="btn ghost" data-action="cambiarPin">Cambiar mi PIN</button><button class="btn" data-action="logout">${icon.logout} Cambiar de usuario / salir</button></div>`);
+    <div class="stack"><button class="btn ghost" data-action="cambiarPin">Cambiar mi PIN</button><button class="btn ghost" data-action="go" data-id="ajustes">Ajustes y ayuda</button><button class="btn" data-action="logout">${icon.logout} Cambiar de usuario / salir</button></div>`);
 }

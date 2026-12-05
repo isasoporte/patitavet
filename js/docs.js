@@ -1,6 +1,6 @@
 // Documentos: ticket, receta, informe de hospitalización y reportes para el contador.
 import { esc, money, fmtFecha, fmtMes, diffDays, hoy, download, csvCell, waLink } from './util.js';
-import { st, ui, pac, pacTxt, userBy, lineTotal, jaulaNombre, ventasValidas, fill, img } from './core.js';
+import { st, ui, pac, pacTxt, userBy, lineTotal, jaulaNombre, ventasValidas, fill, img, metodoNombre } from './core.js';
 
 const encabezado = (titulo, sub = '') => {
   const s = st().settings;
@@ -15,7 +15,7 @@ export function ticketHTML(v) {
     Ticket <b>${v.id.slice(0, 8).toUpperCase()}</b><br>${fmtFecha(v.fecha)} ${esc(v.hora)}<br>Atendió: ${esc(u ? u.nombre : '')}${p ? '<br>Cliente: ' + esc(pacTxt(p)) : ''}<hr>
     <table>${v.items.map((l) => `<tr><td>${l.q} × ${esc(l.nombre)}${l.desc ? ` (−${l.desc}%)` : ''}</td><td class="r">${money(lineTotal(l))}</td></tr>`).join('')}</table><hr>
     <table><tr><td>Subtotal</td><td class="r">${money(v.subtotal)}</td></tr>${v.descuento ? `<tr><td>Descuentos</td><td class="r">−${money(v.descuento)}</td></tr>` : ''}<tr><td><b>TOTAL</b></td><td class="r"><b>${money(v.total)}</b></td></tr>
-    <tr><td>Pago: ${esc(v.pago)}</td><td class="r">${d.recibido ? money(d.recibido) : ''}</td></tr>${v.pago === 'Efectivo' && d.recibido ? `<tr><td>Cambio</td><td class="r">${money(d.cambio || 0)}</td></tr>` : ''}${d.referencia ? `<tr><td colspan="2">Ref.: ${esc(d.referencia)}</td></tr>` : ''}${d.ultimos ? `<tr><td colspan="2">Tarjeta ****${esc(d.ultimos)}</td></tr>` : ''}</table>
+    <tr><td>Pago: ${esc(metodoNombre(v.pago))}</td><td class="r">${d.recibido ? money(d.recibido) : ''}</td></tr>${d.terminal ? `<tr><td colspan="2">${esc(d.terminal)}${d.tarjetaTipo ? ' · ' + esc(d.tarjetaTipo) : ''}</td></tr>` : ''}${v.pago === 'Efectivo' && d.recibido ? `<tr><td>Cambio</td><td class="r">${money(d.cambio || 0)}</td></tr>` : ''}${d.referencia ? `<tr><td colspan="2">Ref.: ${esc(d.referencia)}</td></tr>` : ''}${d.ultimos ? `<tr><td colspan="2">Tarjeta ****${esc(d.ultimos)}</td></tr>` : ''}</table>
     ${v.folioReceta ? `Receta folio ${esc(v.folioReceta)}<br>` : ''}${(v.premios || []).map((x) => `<b>${esc(x)}</b><br>`).join('')}
     ${v.cancelada ? '<hr><b>VENTA CANCELADA</b><br>' : ''}<hr><div class="c">IVA incluido · ¡Gracias por cuidar a tu peludito!</div></div>`;
 }
@@ -23,7 +23,7 @@ export function ticketTexto(v) {
   const p = pac(v.pacienteId); const s = st().settings; const d = v.pagoDet || {};
   const lineas = v.items.map((l) => `${l.q} x ${l.nombre}${l.desc ? ` (-${l.desc}%)` : ''}: ${money(lineTotal(l))}`);
   return [fill(s.msgTicket, { clinica: s.clinica }), '', `*${s.clinica}*`, `Ticket ${v.id.slice(0, 8).toUpperCase()} · ${fmtFecha(v.fecha)} ${v.hora}`, p ? `Cliente: ${pacTxt(p)}` : '', '', ...lineas, '',
-    v.descuento ? `Descuentos: -${money(v.descuento)}` : '', `*Total: ${money(v.total)}*`, `Pago: ${v.pago}${d.recibido && v.pago === 'Efectivo' ? ` ${money(d.recibido)} · Cambio ${money(d.cambio || 0)}` : ''}`,
+    v.descuento ? `Descuentos: -${money(v.descuento)}` : '', `*Total: ${money(v.total)}*`, `Pago: ${metodoNombre(v.pago)}${d.recibido && v.pago === 'Efectivo' ? ` ${money(d.recibido)} · Cambio ${money(d.cambio || 0)}` : ''}`,
     v.folioReceta ? `Receta folio ${v.folioReceta}` : '', ...(v.premios || []), '', '¡Gracias por cuidar a tu peludito!'].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
 }
 export const ticketWA = (v, tel) => waLink(tel, ticketTexto(v));
@@ -74,11 +74,15 @@ export function datosRango(desde, hasta) {
   const rubros = {}; const pagos = {}; const cats = {};
   ventas.forEach((v) => { v.items.forEach((l) => { rubros[l.rubro] = (rubros[l.rubro] || 0) + lineTotal(l); }); pagos[v.pago] = (pagos[v.pago] || 0) + v.total; });
   gastos.forEach((g) => { cats[g.categoria] = (cats[g.categoria] || 0) + Number(g.monto); });
+  const conComision = ventas.filter((v) => (v.pagoDet || {}).comision > 0);
+  const comisiones = conComision.reduce((a, v) => a + v.pagoDet.comision, 0);
+  if (comisiones) cats['Comisiones de terminal'] = comisiones;
   const ingresos = ventas.reduce((a, v) => a + v.total, 0);
-  const egresos = gastos.reduce((a, g) => a + Number(g.monto), 0);
+  const egresos = gastos.reduce((a, g) => a + Number(g.monto), 0) + comisiones;
   const movs = [
     ...ventas.map((v) => ({ fecha: v.fecha, hora: v.hora, concepto: `Venta ${v.id.slice(0, 6).toUpperCase()} · ${pacTxt(pac(v.pacienteId))}`, tipo: 'Ingreso', categoria: [...new Set(v.items.map((l) => l.rubro))].join(', '), pago: v.pago, monto: v.total, id: v.id, kind: 'venta' })),
-    ...gastos.map((g) => ({ fecha: g.fecha, hora: '', concepto: g.concepto, tipo: 'Egreso', categoria: g.categoria, pago: '', monto: Number(g.monto), id: g.id, kind: 'gasto' }))
+    ...gastos.map((g) => ({ fecha: g.fecha, hora: '', concepto: g.concepto, tipo: 'Egreso', categoria: g.categoria, pago: '', monto: Number(g.monto), id: g.id, kind: 'gasto' })),
+    ...conComision.map((v) => ({ fecha: v.fecha, hora: v.hora, concepto: `Comisión ${v.pagoDet.terminal || 'terminal'} · ticket ${v.id.slice(0, 6).toUpperCase()}`, tipo: 'Egreso', categoria: 'Comisiones de terminal', pago: '', monto: v.pagoDet.comision, id: v.id, kind: 'comision' }))
   ].sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora));
   return { ventas, gastos, rubros, pagos, ingresos, egresos, cats, movs };
 }
@@ -96,7 +100,7 @@ const filasDetalle = (ventas) => {
 };
 export function exportarContador(formato) {
   const d = datosMes(ui.mes); const s = st().settings;
-  const egresos = [['Fecha', 'Concepto', 'Categoría', 'Monto']].concat(d.gastos.map((g) => [g.fecha, g.concepto, g.categoria, r2(Number(g.monto))]));
+  const egresos = [['Fecha', 'Concepto', 'Categoría', 'Monto']].concat(d.movs.filter((m) => m.tipo === 'Egreso').map((m) => [m.fecha, m.concepto, m.categoria, r2(m.monto)]));
   const resumen = [['Concepto', 'Monto'], ['Clínica: ' + s.clinica, ''], ['Periodo: ' + fmtMes(ui.mes), ''], ['Ingresos totales', r2(d.ingresos)], ...Object.entries(d.rubros).map(([k, v]) => ['  Ingresos · ' + k, r2(v)]), ['Egresos totales', r2(d.egresos)], ...Object.entries(d.cats).map(([k, v]) => ['  Egresos · ' + k, r2(v)]), ['Utilidad', r2(d.ingresos - d.egresos)], ...Object.entries(d.pagos).map(([k, v]) => ['Cobrado en ' + k, r2(v)])];
   const base = `contabilidad_${ui.mes}_${s.clinica.replace(/[^\wÁÉÍÓÚáéíóúÑñ]+/g, '_')}`;
   if (formato === 'csv') {

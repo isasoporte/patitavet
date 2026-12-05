@@ -13,6 +13,9 @@ export const SETTINGS_BASE = {
   edicion: 'plus',
   logo: '',
   tema: { color: '#0F766E', fuente: 'Nunito', tamano: 'normal', interfaz: 'lateral', modo: 'claro' },
+  fondo: { img: '', ajuste: 'cover', x: 50, y: 50, zoom: 100, blur: 0, velo: 70 },
+  terminales: [{ id: 't-1', nombre: 'Terminal bancaria', comision: 3.5 }],
+  tour: true,
   folioReceta: 1,
   recordatorios: { a7: true, a1: true, dia: true, tarde: true },
   msgVacuna: '¡Guau! Hola {dueno}, a {mascota} le toca su vacuna {vacuna} el {fecha}. ¿Le apartamos su lugarcito? Responde SÍ y lo agendamos. — {clinica}',
@@ -45,6 +48,7 @@ class LocalStore {
     COLECCIONES.forEach((c) => { if (!Array.isArray(this.db[c])) this.db[c] = []; });
     this.db.settings = { ...structuredClone(SETTINGS_BASE), ...(this.db.settings || {}) };
     this.db.settings.tema = { ...SETTINGS_BASE.tema, ...(this.db.settings.tema || {}) };
+    this.db.settings.fondo = { ...SETTINGS_BASE.fondo, ...(this.db.settings.fondo || {}) };
     // Si la app está abierta en otra pestaña, se toman sus cambios para no pisarlos.
     window.addEventListener('storage', (e) => {
       if (e.key !== LS_KEY || !e.newValue) return;

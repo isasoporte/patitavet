@@ -36,7 +36,8 @@ export const SCREENS = [
   { id: 'hospital', label: 'Hospital', titulo: 'Hospitalización', roles: ['vet'], ed: ['hospital', 'plus'] },
   { id: 'promos', label: 'Promociones', titulo: 'Promociones y fidelidad', roles: ['cajero'] },
   { id: 'ventas', label: 'Ventas', titulo: 'Ventas', roles: [], soloAdmin: true },
-  { id: 'admin', label: 'Administración', titulo: 'Administración', roles: [], soloAdmin: true }
+  { id: 'admin', label: 'Administración', titulo: 'Administración', roles: [], soloAdmin: true },
+  { id: 'ajustes', label: 'Ajustes', titulo: 'Ajustes y ayuda', roles: ['vet', 'cajero'] }
 ];
 export const ed = () => st().settings.edicion || 'plus';
 export const hasEst = () => ['estetica', 'plus'].includes(ed());
@@ -63,7 +64,7 @@ export const lineTotal = (l) => l.precio * l.q * (1 - (l.desc || 0) / 100);
 export const precioFinal = (p) => p.precio * (1 - (p.desc || 0) / 100);
 export const serviciosVisibles = () => st().all('servicios').filter((s) => s.activo !== false && (s.rubro !== 'Estética' || hasEst()) && (s.rubro !== 'Hospital' || hasHosp()));
 export const CATS = ['Alimento', 'Higiene', 'Accesorios', 'Juguetes', 'Farmacia'];
-export const ETAPAS = ['Recibido', 'En baño', 'Secado', 'Listo para recoger'];
+export const ETAPAS = ['En baño', 'Listo para recoger'];
 export const jaulaNombre = (id) => (st().get('jaulas', id) || {}).nombre || 'Sin jaula';
 export const internadosActivos = () => st().all('internados').filter((i) => !i.alta);
 export const turnosHoy = () => st().all('turnos').filter((t) => t.fecha === hoy() || t.estado !== 'terminado');
@@ -99,7 +100,14 @@ export const empty = (txt) => `<div class="empty">${patita('#CFE3DC', '#F2F8F5',
 export const toggleBtn = (on, action, data, a = 'Activo', b = 'Apagado') => `<button class="toggle ${on ? 'on' : ''}" data-action="${action}" ${dataAttrs(data)} aria-pressed="${on}">${on ? a : b}</button>`;
 export const pacOptions = (sel, vacio = 'Elige un paciente…') => `<option value="">${vacio}</option>` + st().all('pacientes').slice().sort((a, b) => a.mascota.localeCompare(b.mascota)).map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(pacTxt(p))}</option>`).join('');
 export const field = (label, input, extra = '') => `<label class="field ${extra}"><span>${label}</span>${input}</label>`;
-export const btnNuevoPaciente = (sm = '') => `<button class="btn-hero ${sm}" data-action="nuevoPaciente"><span class="ico">${icon.plus}</span>Nuevo paciente</button>`;
+export const btnNuevoPaciente = (sm = '') => `<button class="btn-hero ${sm}" data-action="recepcion"><span class="ico">${icon.plus}</span>Recibir paciente</button>`;
+// WhatsApp: solo números y exactamente 10 dígitos
+export const telInput = (name, value = '', req = false) => `<input class="input" name="${name}" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" title="10 dígitos, solo números" placeholder="10 dígitos" autocomplete="off" data-solo-num value="${esc(String(value || '').replace(/\D/g, '').slice(-10))}" ${req ? 'required' : ''}>`;
+export const telValido = (t) => !t || /^\d{10}$/.test(t);
+// Formas de pago
+export const METODOS = ['Efectivo', 'Terminal', 'Transferencia'];
+export const metodoNombre = (m) => ({ Terminal: 'Terminal bancaria', Tarjeta: 'Tarjeta' }[m] || m);
+export const terminales = () => (st().settings.terminales && st().settings.terminales.length ? st().settings.terminales : [{ id: 't-1', nombre: 'Terminal bancaria', comision: 3.5 }]);
 // Selector de imagen con vista previa. key: dónde se guarda temporalmente; actual: id ya guardado
 export function pickImg(key, label, actual = '', multiple = false) {
   const tmp = ui.tmp[key];

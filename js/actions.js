@@ -2,14 +2,16 @@
 import { $, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, sha256, pinHash, waLink, download, csvCell, comprimirImagen, icon } from './util.js';
 import {
   st, ui, hooks, EDICIONES, esDueno, isAdmin, esVet, canAccess, pac, userBy, lineTotal, precioFinal, CATS, hasEst, hasHosp, internadosActivos,
-  chip, field, openModal, refreshModal, closeModal, toast, confirmar, verFoto, vistaPrevia, imprimirPreview, descargarWord, aplicarTema, tema, pacOptions, pickImg
+  chip, field, openModal, refreshModal, closeModal, toast, confirmar, verFoto, vistaPrevia, imprimirPreview, descargarWord, aplicarTema, tema, pacOptions, pickImg,
+  telValido, terminales, METODOS
 } from './core.js';
+import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
 import { ticketHTML, ticketWA, recetaHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
 import { ventasFiltradas, rangoVentas } from './screens.js';
 import {
   modalPaciente, modalPacienteForm, modalTurno, modalConsulta, modalCita, modalProducto, modalProductoForm, modalServicioForm, modalInternado,
-  modalCambiarPin, modalCobro, cambioHTML, totalCanasta, modalResultadoVenta, modalVenta, modalPerfil
+  modalCambiarPin, modalCobro, cambioHTML, totalCanasta, modalResultadoVenta, modalVenta, modalPerfil, lineaDe, cargosHTML, consMasHTML
 } from './modals.js';
 
 const { render, refresh, refreshPart } = { render: (...a) => hooks.render(...a), refresh: (...a) => hooks.refresh(...a), refreshPart: (...a) => hooks.refreshPart(...a) };
@@ -56,24 +58,34 @@ export const actions = {
   venderA: (d) => { ui.ventaCliente = d.id; ui.ventaTab = 'vender'; guardarCarrito(); actions.go({ id: 'venta' }); },
   recetaA: (d) => { ui.recetaPac = d.id; actions.go({ id: 'receta' }); },
 
+  // recepción
+  ...avisoActions, ...masActions, ...tourActions,
+  recepcion: () => modalRecepcion(''),
+  recepNuevo: () => modalPacienteForm(),
+  recepVista: (d) => { ui.recep = d.v; ui.filtros.recep = ''; refreshModal(); setTimeout(() => document.querySelector('[data-filter=recep]')?.focus(), 50); },
   // consulta
-  aConsulta: (d) => modalTurno(d.pac),
-  atender: async (d) => { const t = st().get('turnos', d.id); if (t.estado === 'espera') { t.estado = 'consulta'; t.vetId = ui.user.id; t.inicio = new Date().toISOString(); await st().put('turnos', t); refresh(); } modalConsulta(t.id); },
+  aConsulta: (d) => modalTurno(d.pac, d.tipo || 'Consulta', d.motivo || ''),
+  consToggle: (d) => { const c = ui.cons; const i = c.lineas.findIndex((l) => l.tipo === d.tipo && l.refId === d.id); if (i >= 0) c.lineas.splice(i, 1); else { const x = st().get(d.tipo === 'producto' ? 'productos' : 'servicios', d.id); if (x) c.lineas.push(lineaDe(d.tipo, x)); } pintarCargos(); },
+  consAdd: (d) => { const c = ui.cons; const l = c.lineas.find((x) => x.tipo === d.tipo && x.refId === d.id); if (l) l.q++; else { const x = st().get(d.tipo === 'producto' ? 'productos' : 'servicios', d.id); if (x) c.lineas.push(lineaDe(d.tipo, x)); } pintarCargos(); toast('Agregado a la consulta.'); },
+  consPanel: (d) => { ui.cons.panel = ui.cons.panel === d.p ? '' : d.p; pintarCargos(); if (ui.cons.panel === 'mas') setTimeout(() => document.querySelector('[data-cons-q]')?.focus(), 50); },
+  consQ: (d) => { const l = ui.cons.lineas[Number(d.i)]; if (!l) return; l.q += Number(d.d); if (l.q <= 0) ui.cons.lineas.splice(Number(d.i), 1); pintarCargos(); },
+  atender: async (d) => { marcarVisto([d.id]); const t = st().get('turnos', d.id); if (t.estado === 'espera') { t.estado = 'consulta'; t.vetId = ui.user.id; t.inicio = new Date().toISOString(); await st().put('turnos', t); refresh(); } modalConsulta(t.id); },
   quitarTurno: (d) => confirmar('¿Quitar a este paciente de la sala de espera?', async () => { await st().del('turnos', d.id); refresh(); }, 'Quitar'),
   guardarBorrador: async (d) => {
     const form = document.querySelector('form[data-form=consulta]'); const f = Object.fromEntries(new FormData(form));
-    const t = st().get('turnos', d.id); t.borrador = { motivo: f.motivo, peso: f.peso, temp: f.temp, fc: f.fc, fr: f.fr, hallazgos: f.hallazgos, diagnostico: f.diagnostico, tratamiento: f.tratamiento };
+    const t = st().get('turnos', d.id); t.borrador = { motivo: f.motivo, peso: f.peso, temp: f.temp, fc: f.fc, fr: f.fr, hallazgos: f.hallazgos, diagnostico: f.diagnostico, tratamiento: f.tratamiento, lineas: ui.cons ? ui.cons.lineas : [], seguimiento: !!f.seguimiento, segFecha: f.segFecha, segMotivo: f.segMotivo };
     await st().put('turnos', t); closeModal(); refresh(); toast('Consulta guardada. Puedes continuarla después.');
   },
   llego: async (d) => {
     const c = st().get('citas', d.id);
     await st().put('turnos', { id: uid(), pacienteId: c.pacienteId, motivo: c.motivo, vetId: '', estado: 'espera', llegada: new Date().toISOString(), fecha: hoy(), creadoPor: ui.user.id, citaId: c.id });
     c.estado = 'En consulta'; await st().put('citas', c);
+    const turno = st().all('turnos').find((x) => x.citaId === c.id); if (turno) { turno.tipo = c.tipo === 'Seguimiento' ? 'Seguimiento' : c.tipo === 'Vacuna' ? 'Vacunación' : 'Consulta'; await st().put('turnos', turno); }
     toast('¡Llegó! Ya está en la sala de espera del veterinario.'); refresh();
   },
 
   // agenda
-  nuevaCita: (d) => modalCita(d.cita, d.pac),
+  nuevaCita: (d) => modalCita(d.cita, d.pac, { fecha: d.fecha, tipo: d.tipo, motivo: d.motivo }),
   citaEstado: async (d) => { const c = st().get('citas', d.id); c.estado = d.e; await st().put('citas', c); refresh(); },
   borrarCita: (d) => confirmar('¿Eliminar esta cita?', async () => { await st().del('citas', d.id); refresh(); }, 'Eliminar'),
   agendaMover: (d) => { ui.agendaFecha = addDays(ui.agendaFecha, Number(d.d)); refresh(); },
@@ -93,7 +105,7 @@ export const actions = {
     } else {
       const s = st().get('servicios', d.id);
       const l = ui.cart.find((x) => x.tipo === 'servicio' && x.refId === s.id && !x.esteticaId && !x.cobroId);
-      if (l) l.q++; else ui.cart.push({ tipo: 'servicio', refId: s.id, nombre: s.nombre, precio: s.precio, q: 1, desc: 0, rubro: s.rubro });
+      if (l) l.q++; else ui.cart.push(lineaDe('servicio', s));
     }
     guardarCarrito();
     if (d.close) { closeModal(); toast('Agregado a la canasta.'); }
@@ -120,12 +132,15 @@ export const actions = {
   },
   cobrar: () => { if (!ui.cart.length) return toast('La canasta está vacía.'); ui.cobro = null; modalCobro(); },
   cobroMetodo: (d) => { ui.cobro.metodo = d.m; ui.pago = d.m; refreshModal(); },
+  cobroTerminal: (d) => { ui.cobro.terminal = d.id; refreshModal(); },
+  cobroTarjeta: (d) => { ui.cobro.tarjetaTipo = d.v; refreshModal(); },
   cobroRapido: (d) => { ui.cobro.recibido = String(d.v); refreshModal(); },
   confirmarCobro: async () => {
     const c = ui.cobro; const total = totalCanasta();
     if (ui.cart.some((l) => l.grupo === 'I' || l.grupo === 'II') && !c.folio.trim()) return toast('Escribe el folio de la receta.', 'err');
     if (c.metodo === 'Efectivo' && c.recibido && Number(c.recibido) < total) return toast('El pago no alcanza el total.', 'err');
     if (c.metodo === 'Transferencia' && !c.referencia.trim() && !ui.tmp.comprobante) return toast('Anota la referencia o agrega la foto del comprobante.', 'err');
+    if (c.metodo === 'Terminal' && c.ultimos && !/^\d{4}$/.test(c.ultimos)) return toast('Los últimos dígitos de la tarjeta son 4 números.', 'err');
     await finalizarVenta();
   },
   previewTicket: (d) => { const v = st().get('ventas', d.id); const p = pac(v.pacienteId); vistaPrevia(ticketHTML(v), { titulo: 'Ticket ' + v.id.slice(0, 8).toUpperCase(), archivo: 'ticket_' + v.id.slice(0, 8), ticket: true, wa: p && p.telefono ? ticketWA(v, p.telefono) : '' }); },
@@ -165,7 +180,7 @@ export const actions = {
     const ss = st().all('servicios').filter((s) => s.rubro === 'Estética' && s.activo !== false);
     openModal(() => `<h2>Recibir mascota en estética</h2><form data-form="estetica" class="stack">${field('Paciente', `<select class="input" name="pacienteId" required>${pacOptions(d.pac || '')}</select>`)}${field('Servicio', `<select class="input" name="servicioId" required>${ss.map((s) => `<option value="${s.id}">${esc(s.nombre)} · ${money(s.precio)}</option>`).join('')}</select>`)}${field('Notas (shampoo, corte, comportamiento)', '<input class="input" name="notas">')}<button class="btn" type="submit">Recibir</button></form>`);
   },
-  avanzarEst: async (d) => { const t = st().get('estetica', d.id); t.etapa = Math.min(3, t.etapa + 1); await st().put('estetica', t); refresh(); if (t.etapa === 3) toast('¡Listo para recoger! Avisa al dueño por WhatsApp.'); },
+  avanzarEst: async (d) => { const t = st().get('estetica', d.id); t.etapa = 1; await st().put('estetica', t); refresh(); toast('¡Listo para recoger! Avisa al dueño por WhatsApp.'); },
   regresarEst: async (d) => { const t = st().get('estetica', d.id); t.etapa = Math.max(0, t.etapa - 1); await st().put('estetica', t); refresh(); },
   entregarEst: async (d) => { const t = st().get('estetica', d.id); t.entregado = true; await st().put('estetica', t); toast('Entregado. ¡Hasta la próxima bañadita!'); refresh(); },
   cobrarEst: (d) => {
@@ -202,6 +217,12 @@ export const actions = {
 
   // administración
   adminTab: (d) => { ui.adminTab = d.id; ui.tmp = {}; refresh(); },
+  ajustesTab: (d) => { ui.ajustesTab = d.id; ui.tmp = {}; refresh(); if (d.id === 'tema') aplicarFondo(); },
+  toggleTour: async () => { await st().setSettings({ tour: st().settings.tour === false }); refresh(); },
+  quitarTerminal: (d) => { if (terminales().length <= 1) return toast('Deja al menos una terminal.'); confirmar('¿Quitar esta terminal?', async () => { await st().setSettings({ terminales: terminales().filter((x) => x.id !== d.id) }); refresh(); }, 'Quitar'); },
+  fondoQuitar: () => confirmar('¿Quitar la imagen de fondo?', async () => { const f = st().settings.fondo || {}; if (f.img) await st().borrarImagen(f.img).catch(() => {}); await st().setSettings({ fondo: { ...f, img: '' } }); await aplicarFondo(); refresh(); }, 'Quitar'),
+  fondoAjuste: async (d) => { const f = { ...st().settings.fondo, ajuste: d.k }; await st().setSettings({ fondo: f }); refresh(); aplicarFondo(f); },
+  fondoPunto: async (d, el, e) => { const r = el.getBoundingClientRect(); const f = { ...st().settings.fondo, x: Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 100), y: Math.round(Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) * 100) }; await st().setSettings({ fondo: f }); refresh(); aplicarFondo(f); },
   nuevoGasto: () => openModal(() => `<h2>Registrar gasto</h2><form data-form="gasto" class="stack">${field('Concepto', '<input class="input" name="concepto" required placeholder="Ej. Compra de vacunas">')}<div class="grid g2">${field('Categoría', `<select class="input" name="categoria">${['Proveedores', 'Renta', 'Servicios (luz, agua, internet)', 'Nómina', 'Mantenimiento', 'Impuestos', 'Publicidad', 'Otros'].map((c) => `<option>${c}</option>`).join('')}</select>`)}${field('Monto', '<input class="input" type="number" step="0.01" min="0.01" name="monto" required>')}</div>${field('Fecha', `<input class="input" type="date" name="fecha" value="${hoy()}" required>`)}<button class="btn" type="submit">Guardar gasto</button></form>`),
   borrarGasto: (d) => confirmar('¿Borrar este gasto?', async () => { await st().del('gastos', d.id); refresh(); }, 'Borrar'),
   exportar: () => openModal(() => `<h2>Exportar para el contador</h2><p class="muted">Resumen, ingresos a detalle (por ticket, rubro y forma de pago) y egresos del mes elegido.</p><div class="stack sm"><button class="opt" data-action="doExport" data-f="xls"><strong>Excel</strong><small>Archivo .xls con 3 hojas: Resumen, Ingresos detalle y Egresos</small></button><button class="opt" data-action="doExport" data-f="csv"><strong>CSV</strong><small>Movimientos en una sola tabla, para cualquier sistema contable</small></button></div><p class="hint">Si emites facturas (CFDI), tu contador las cruza con este reporte.</p>`),
@@ -232,14 +253,16 @@ export async function finalizarVenta() {
   const subtotal = lineas.reduce((a, l) => a + l.precio * l.q, 0);
   const total = lineas.reduce((a, l) => a + lineTotal(l), 0);
   const recibido = c.metodo === 'Efectivo' ? (c.recibido ? Number(c.recibido) : total) : total;
+  if (c.metodo === 'Terminal') { const term = terminales().find((x) => x.id === c.terminal) || terminales()[0]; c.termInfo = { terminal: term.nombre, tarjetaTipo: c.tarjetaTipo || '', comision: Math.round(total * (Number(term.comision) || 0)) / 100 }; }
   let comprobante = '';
   if (c.metodo === 'Transferencia' && ui.tmp.comprobante && ui.tmp.comprobante !== '__quitar__') comprobante = await st().guardarImagen(ui.tmp.comprobante);
   const v = {
     id: uid(), fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id, pacienteId: ui.ventaCliente || '', pago: c.metodo,
     pagoDet: { metodo: c.metodo, recibido, cambio: c.metodo === 'Efectivo' ? Math.max(0, recibido - total) : 0, referencia: (c.referencia || '').trim(), ultimos: (c.ultimos || '').trim(), comprobante },
-    items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat }) => ({ tipo, refId, nombre, rubro, q, precio, desc, cat: cat || '' })),
+    items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat, vacuna, proxima, agendada }) => ({ tipo, refId, nombre, rubro, q, precio, desc, cat: cat || '', ...(vacuna ? { vacuna: true, proxima: proxima || '', agendada: !!agendada } : {}) })),
     subtotal, descuento: subtotal - total, total, folioReceta: (c.folio || '').trim(), premios: []
   };
+  if (c.termInfo) Object.assign(v.pagoDet, c.termInfo);
   for (const l of lineas) {
     if (l.tipo === 'producto') { const p = st().get('productos', l.refId); p.stock -= l.q; await st().put('productos', p); }
     if (l.esteticaId) { const t = st().get('estetica', l.esteticaId); if (t) { t.cobrado = true; await st().put('estetica', t); } }
@@ -264,12 +287,13 @@ export async function finalizarVenta() {
 export const forms = {
   async paciente(f, form) {
     const id = form.dataset.id;
+    if (!telValido(f.telefono)) return toast('El WhatsApp debe tener 10 dígitos, solo números.', 'err');
     const p = id ? pac(id) : { id: uid(), sellos: {}, creado: hoy() };
     Object.assign(p, { mascota: f.mascota.trim(), especie: f.especie, raza: f.raza.trim(), sexo: f.sexo, edad: f.edad.trim(), peso: f.peso.trim(), alergias: f.alergias.trim(), dueno: f.dueno.trim(), telefono: f.telefono.replace(/[^\d+]/g, ''), correo: f.correo.trim(), notas: f.notas.trim(), promos: !!f.promos });
     p.foto = await resolverImagen('foto', p.foto);
     await st().put('pacientes', p);
     if (!id && f.aConsulta) {
-      await st().put('turnos', { id: uid(), pacienteId: p.id, motivo: (f.motivo || '').trim() || 'Consulta', vetId: f.vetId || '', estado: 'espera', llegada: new Date().toISOString(), fecha: hoy(), creadoPor: ui.user.id });
+      await st().put('turnos', { id: uid(), pacienteId: p.id, tipo: 'Primera vez', motivo: (f.motivo || '').trim() || 'Consulta', vetId: f.vetId || '', estado: 'espera', llegada: new Date().toISOString(), fecha: hoy(), creadoPor: ui.user.id });
       closeModal(); toast(`¡${p.mascota} registrado y en sala de espera!`);
       if (canAccess('consulta')) { ui.screen = 'consulta'; render(); } else refresh();
       return;
@@ -279,11 +303,12 @@ export const forms = {
   },
   async turno(f) {
     if (st().all('turnos').some((t) => t.pacienteId === f.pacienteId && t.estado !== 'terminado')) return toast('Ese paciente ya está en la sala de espera.');
-    await st().put('turnos', { id: uid(), pacienteId: f.pacienteId, motivo: f.motivo.trim() || 'Consulta', vetId: f.vetId || '', estado: 'espera', llegada: new Date().toISOString(), fecha: hoy(), creadoPor: ui.user.id });
+    await st().put('turnos', { id: uid(), pacienteId: f.pacienteId, tipo: f.tipo || 'Consulta', motivo: f.motivo.trim() || f.tipo || 'Consulta', vetId: f.vetId || '', estado: 'espera', llegada: new Date().toISOString(), fecha: hoy(), creadoPor: ui.user.id });
     closeModal(); toast('En sala de espera. El veterinario ya lo ve.');
     if (ui.screen !== 'consulta' && canAccess('consulta')) actions.go({ id: 'consulta' }); else refresh();
   },
   async consulta(f, form) {
+    if (!telValido(f.telefono)) return toast('El WhatsApp debe tener 10 dígitos, solo números.', 'err');
     const t = st().get('turnos', form.dataset.id); const p = pac(t.pacienteId);
     Object.assign(p, { mascota: f.mascota.trim(), especie: f.especie, raza: f.raza.trim(), sexo: f.sexo, edad: f.edad.trim(), dueno: f.dueno.trim(), telefono: f.telefono.replace(/[^\d+]/g, ''), alergias: f.alergias.trim(), peso: f.peso.trim() || p.peso });
     await st().put('pacientes', p);
@@ -291,11 +316,21 @@ export const forms = {
     const signos = [f.peso && `Peso ${f.peso} kg`, f.temp && `Temp ${f.temp} °C`, f.fc && `FC ${f.fc}`, f.fr && `FR ${f.fr}`].filter(Boolean).join(' · ');
     const nota = [f.motivo && `Motivo: ${f.motivo}`, signos && `Signos: ${signos}`, f.hallazgos && `Hallazgos: ${f.hallazgos}`, f.diagnostico && `Diagnóstico: ${f.diagnostico}`, f.tratamiento && `Tratamiento: ${f.tratamiento}`].filter(Boolean).join('\n') || 'Consulta sin notas.';
     await st().put('historial', { id: uid(), pacienteId: p.id, fecha: hoy(), hora: ahoraHora(), tipo: 'Consulta', nota, usuarioId: ui.user.id, imagenes, consulta: { motivo: f.motivo, peso: f.peso, temp: f.temp, fc: f.fc, fr: f.fr, hallazgos: f.hallazgos, diagnostico: f.diagnostico, tratamiento: f.tratamiento } });
-    const srvIds = new FormData(form).getAll('srv');
-    if (srvIds.length) {
-      const items = srvIds.map((sid) => st().get('servicios', sid)).filter(Boolean).map((s) => ({ tipo: 'servicio', refId: s.id, nombre: s.nombre, precio: s.precio, q: 1, desc: 0, rubro: s.rubro }));
-      await st().put('cobros', { id: uid(), pacienteId: p.id, items, origen: 'Consulta', usuarioId: ui.user.id, estado: 'pendiente', creado: new Date().toISOString() });
+    const lineas = (ui.cons && ui.cons.turnoId === t.id ? ui.cons.lineas : []).map((l) => ({ ...l }));
+    // vacunas aplicadas: quedan en el expediente y, si se pidió, se agenda la siguiente
+    for (const l of lineas.filter((x) => x.vacuna)) {
+      const nombre = l.nombre.replace(/^Vacuna\s*/i, '').replace(/^./, (m) => m.toUpperCase());
+      await st().put('vacunas', { id: uid(), pacienteId: p.id, vacuna: nombre, fecha: hoy(), proxima: l.proxima || '', lote: '' });
+      if (l.agendar && l.proxima) { await st().put('citas', { id: uid(), pacienteId: p.id, fecha: l.proxima, hora: '10:00', tipo: 'Vacuna', motivo: 'Refuerzo: ' + nombre, estado: 'Pendiente' }); l.agendada = true; }
     }
+    if (lineas.length) await st().put('cobros', { id: uid(), pacienteId: p.id, items: lineas, origen: t.tipo === 'Seguimiento' ? 'Seguimiento' : 'Consulta', usuarioId: ui.user.id, estado: 'pendiente', creado: new Date().toISOString() });
+    // seguimiento
+    if (f.seguimiento && f.segFecha) {
+      p.seguimiento = { fecha: f.segFecha, motivo: (f.segMotivo || '').trim() || (f.diagnostico ? 'Revisión: ' + f.diagnostico.slice(0, 60) : 'Revisión'), desde: hoy() };
+      if (f.segCita) await st().put('citas', { id: uid(), pacienteId: p.id, fecha: f.segFecha, hora: '10:00', tipo: 'Seguimiento', motivo: p.seguimiento.motivo, estado: 'Pendiente' });
+    } else delete p.seguimiento;
+    await st().put('pacientes', p);
+    const srvIds = lineas;
     t.estado = 'terminado'; t.fin = new Date().toISOString(); t.vetId = t.vetId || ui.user.id; delete t.borrador;
     await st().put('turnos', t);
     if (t.citaId) { const c = st().get('citas', t.citaId); if (c) { c.estado = 'Atendida'; await st().put('citas', c); } }
@@ -319,8 +354,14 @@ export const forms = {
     const c = id ? st().get('citas', id) : { id: uid(), estado: 'Pendiente' };
     Object.assign(c, { pacienteId: f.pacienteId, fecha: f.fecha, hora: f.hora, tipo: f.tipo, motivo: f.motivo.trim() });
     await st().put('citas', c);
+    if (!id && c.tipo === 'Vacuna') {
+      // marca la vacuna vendida como "ya agendada" para que no se vuelva a pedir
+      for (const x of st().all('cobros').filter((o) => o.estado === 'pendiente' && o.pacienteId === c.pacienteId)) if (x.items.some((l) => l.vacuna && !l.agendada)) { x.items.forEach((l) => { if (l.vacuna) l.agendada = true; }); await st().put('cobros', x); }
+      for (const v of st().all('ventas').filter((o) => o.pacienteId === c.pacienteId && o.fecha >= addDays(hoy(), -30))) if (v.items.some((l) => l.vacuna && !l.agendada)) { v.items.forEach((l) => { if (l.vacuna) l.agendada = true; }); await st().put('ventas', v); }
+      ui.cart.forEach((l) => { if (l.vacuna) l.agendada = true; });
+    }
     ui.agendaFecha = c.fecha; closeModal();
-    if (ui.screen !== 'agenda' && canAccess('agenda')) actions.go({ id: 'agenda' }); else refresh();
+    if (ui.screen === 'venta' || ui.screen === 'vacunas' || !canAccess('agenda')) refresh(); else if (ui.screen !== 'agenda') actions.go({ id: 'agenda' }); else refresh();
     toast('Cita agendada. ¡Sin perder la huella!');
   },
   async receta(f) {
@@ -333,7 +374,8 @@ export const forms = {
     toast(`Receta folio ${folio} guardada.`);
     refresh(); vistaPrevia(recetaHTML(r), { titulo: `Receta folio ${folio}`, archivo: `receta_${folio}` });
   },
-  async waTicket(f, form) { const v = st().get('ventas', form.dataset.id); const l = ticketWA(v, f.tel); if (!l) return toast('Escribe un número válido.'); abrirEnlace(l); },
+  async waTicket(f, form) { if (!/^\d{10}$/.test(f.tel || '')) return toast('El WhatsApp debe tener 10 dígitos, solo números.', 'err'); const v = st().get('ventas', form.dataset.id); abrirEnlace(ticketWA(v, f.tel)); },
+  async terminal(f) { const c = Number(f.comision); if (!(c >= 0 && c <= 15)) return toast('La comisión va de 0 a 15%.', 'err'); await st().setSettings({ terminales: [...terminales(), { id: uid(), nombre: f.nombre.trim(), comision: c }] }); toast('Terminal agregada.'); refresh(); },
   async cancelarVenta(f, form) {
     const v = st().get('ventas', form.dataset.id);
     for (const l of v.items) if (l.tipo === 'producto') { const p = st().get('productos', l.refId); if (p) { p.stock += l.q; await st().put('productos', p); } }
@@ -407,6 +449,7 @@ export const forms = {
     toast('Usuario guardado.'); closeModal(); render();
   },
   async clinica(f) {
+    if (!telValido(f.telefono)) return toast('El teléfono debe tener 10 dígitos, solo números.', 'err');
     const logo = await resolverImagen('logo', st().settings.logo); ui.tmp = {};
     await st().setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo, msgTicket: f.msgTicket, logo });
     toast('Ajustes guardados.'); render();
@@ -418,6 +461,7 @@ export const forms = {
     if (['1234', '1111', '2222', '0000'].includes(f.nuevo)) return toast('Elige un PIN menos obvio.');
     const u = st().get('users', ui.user.id); u.pinHash = await pinHash(u.id, f.nuevo); u.cambiarPin = false; await st().put('users', u); ui.user = u;
     if (ui.modal) ui.modal.locked = false; closeModal(); toast('PIN actualizado.');
+    const { despuesDeEntrar } = await import('./app.js'); despuesDeEntrar();
   }
 };
 
@@ -429,6 +473,18 @@ export const changes = {
   ventasHasta: (el) => { if (el.value) { ui.ventasHasta = el.value; refresh(); } },
   descLinea: (el) => { const l = ui.cart[Number(el.dataset.i)]; if (l) { l.desc = Math.max(0, Math.min(100, Number(el.value) || 0)); guardarCarrito(); refreshPart('cart'); } },
   descProd: async (el) => { const p = st().get('productos', el.dataset.id); p.desc = Math.max(0, Math.min(90, Number(el.value) || 0)); await st().put('productos', p); sincronizarPrecios(p); refresh(); },
+  async fondoSubir(el) {
+    const file = el.files[0]; el.value = ''; if (!file) return;
+    try {
+      const datos = await comprimirImagen(file, 1920, 0.82);
+      const f = { ...st().settings.fondo }; if (f.img) await st().borrarImagen(f.img).catch(() => {});
+      f.img = await st().guardarImagen(datos);
+      await st().setSettings({ fondo: f }); toast('Fondo listo. Ajústalo con los controles.'); refresh(); await aplicarFondo(f);
+    } catch (e) { toast(e.message, 'err'); }
+  },
+  fondoGuardar: async (el) => { const f = { ...st().settings.fondo, [el.dataset.fondo]: Number(el.value) }; await st().setSettings({ fondo: f }); aplicarFondo(f); const m = document.querySelector('.fondo-mira'); if (m) { m.style.left = f.x + '%'; m.style.top = f.y + '%'; } },
+  consProx: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consProx)]; if (l) l.proxima = el.value; },
+  consAgendar: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consAgendar)]; if (l) l.agendar = el.checked; },
   temaColor: async (el) => { const t = { ...tema(), color: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
   async pickImg(el) {
     const key = el.dataset.key; const files = [...el.files]; el.value = '';
@@ -463,3 +519,7 @@ export function inputCobro(el) {
   ui.cobro[el.dataset.cobro] = el.value;
   if (el.dataset.cobro === 'recibido') { const p = document.getElementById('part-cambio'); if (p) p.innerHTML = cambioHTML(); }
 }
+
+// Redibuja solo la parte de cobros de la consulta (no borra lo escrito en el formulario)
+export function pintarCargos() { const el = document.getElementById('part-cargos'); if (el) el.innerHTML = cargosHTML(); }
+export function pintarConsMas() { const el = document.getElementById('part-consmas'); if (el) el.innerHTML = consMasHTML(); }

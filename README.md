@@ -26,6 +26,19 @@ Es una app web instalable (PWA): funciona en computadora, tablet y celular desde
 
 Solo el Dueño puede dar acceso a **Ventas** y **Administración** a otro usuario (Administración › Usuarios y permisos).
 
+## Novedades 1.2
+
+- **Recibir paciente**: Primera vez (registro nuevo), Seguimiento (revisiones, citas de seguimiento y altas recientes) y He venido antes (búsqueda por mascota, dueño o teléfono).
+- **Aviso de sala de espera** al centro con el fondo difuminado. Si llegan varios, la pantalla se divide (2 = mitades, 4 = cuartos…). Cada veterinario lo ve una sola vez por paciente.
+- **Consulta**: botón **Vacunación** con tipos y precios, fecha de la siguiente aplicación y cita automática; botón **+** para agregar cualquier servicio o producto; marca de **seguimiento**.
+- **Cobro con terminal bancaria** (débito/crédito, últimos 4, autorización). La comisión de cada terminal se configura y se registra como egreso en la contabilidad.
+- **Agendar próxima vacuna** desde caja, Vacunas o el resultado del cobro.
+- WhatsApp: solo números y exactamente 10 dígitos.
+- Estética con dos estados: **En baño** y **Listo para recoger**.
+- En Venta, "Todo" también busca servicios (consulta, vacunas, baños).
+- **Ajustes** para todos: Apariencia (con **fondo de la app** ajustable), Clínica y cobros, Respaldo y Ayuda (preguntas frecuentes y recorrido de introducción).
+- **Menú con "Más"**: los apartados que más se usan quedan a la vista; cada usuario fija los suyos con la tachuela.
+
 ## Novedades 1.1
 
 - **Recepción → consulta:** al registrar un paciente se puede mandar directo a la sala de espera; el veterinario lo atiende con los datos ya cargados (y puede corregirlos), registra exploración, diagnóstico, tratamiento y fotos, y manda los servicios a caja como "Por cobrar".
@@ -37,7 +50,7 @@ Solo el Dueño puede dar acceso a **Ventas** y **Administración** a otro usuari
 - **Filtro de pacientes** que aceptan promociones.
 - **Apariencia:** color, modo oscuro, tipo de letra, tamaño y 3 interfaces (menú lateral, menú superior, estilo app). Cada quien entra con su PIN (4 a 6 números, guardado cifrado con SHA-256).
 
-Demo: Dueño `1234` (pide cambiarlo al entrar), Dra. Ana `1111`, Carla `2222`. Los datos de ejemplo se borran en Administración › Ajustes y respaldo › "Borrar datos de ejemplo".
+Demo: Dueño `1234` (pide cambiarlo al entrar), Dra. Ana `1111`, Carla `2222`. Los datos de ejemplo se borran en Ajustes › Respaldo › "Borrar datos de ejemplo".
 
 ## Probar en tu computadora
 

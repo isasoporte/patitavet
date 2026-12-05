@@ -68,6 +68,7 @@ export class SupabaseStore {
       await this.setSettings({ clinica: this.clinica.nombre });
     }
     this.db.settings.tema = { ...this.deps.SETTINGS_BASE.tema, ...(this.db.settings.tema || {}) };
+    this.db.settings.fondo = { ...this.deps.SETTINGS_BASE.fondo, ...(this.db.settings.fondo || {}) };
     // La versión la controla la licencia, no la clínica.
     this.db.settings.edicion = this.clinica.edicion;
   }
