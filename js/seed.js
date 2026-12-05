@@ -1,14 +1,14 @@
 // Datos de ejemplo para la demo. Se pueden borrar desde Administración › Ajustes.
-import { sha256, uid, hoy, addDays } from './util.js';
+import { pinHash, uid, hoy, addDays } from './util.js';
 
 export async function semilla(db) {
   const h = hoy();
   const mes = h.slice(0, 8);
-  const dueno = { id: 'u-dueno', nombre: 'Dueño', rol: 'admin', pinHash: await sha256('1234'), adminAccess: true, cedula: '', activo: true, cambiarPin: true, esDueno: true };
+  const dueno = { id: 'u-dueno', nombre: 'Dueño', rol: 'admin', pinHash: await pinHash('u-dueno', '1234'), adminAccess: true, cedula: '', activo: true, cambiarPin: true, esDueno: true };
   db.users = [
     dueno,
-    { id: 'u-ana', nombre: 'Dra. Ana Ruiz', rol: 'vet', pinHash: await sha256('1111'), adminAccess: false, cedula: '[CÉDULA]', activo: true },
-    { id: 'u-carla', nombre: 'Carla Soto', rol: 'cajero', pinHash: await sha256('2222'), adminAccess: false, cedula: '', activo: true }
+    { id: 'u-ana', nombre: 'Dra. Ana Ruiz', rol: 'vet', pinHash: await pinHash('u-ana', '1111'), adminAccess: false, cedula: '[CÉDULA]', activo: true },
+    { id: 'u-carla', nombre: 'Carla Soto', rol: 'cajero', pinHash: await pinHash('u-carla', '2222'), adminAccess: false, cedula: '', activo: true }
   ];
   const P = (id, mascota, especie, raza, edad, dueno, tel, promos, nota) => ({ id, mascota, especie, raza, nacimiento: '', edad, sexo: '', peso: '', alergias: '', dueno, telefono: tel, correo: '', promos, sellos: {}, notas: nota || '', creado: h });
   db.pacientes = [

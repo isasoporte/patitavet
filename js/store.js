@@ -40,6 +40,11 @@ class LocalStore {
     if (!this.db) { this.db = await semilla(vacia()); this._persist(); }
     COLECCIONES.forEach((c) => { if (!Array.isArray(this.db[c])) this.db[c] = []; });
     this.db.settings = { ...structuredClone(SETTINGS_BASE), ...(this.db.settings || {}) };
+    // Si la app está abierta en otra pestaña, se toman sus cambios para no pisarlos.
+    window.addEventListener('storage', (e) => {
+      if (e.key !== LS_KEY || !e.newValue) return;
+      try { this.db = JSON.parse(e.newValue); window.dispatchEvent(new CustomEvent('patitavet:remote')); } catch (err) { /* ignorar */ }
+    });
   }
   _persist() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(this.db)); }

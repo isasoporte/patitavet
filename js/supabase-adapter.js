@@ -1,7 +1,7 @@
 // Conector a Supabase: misma interfaz que el modo local.
 // Guarda cada registro como documento JSON en la tabla "registros" (ver supabase/schema.sql),
 // recibe cambios en tiempo real y guarda en cola lo que no se pudo enviar por falta de internet.
-import { sha256 } from './util.js';
+import { pinHash } from './util.js';
 
 const OUTBOX = 'patitavet:outbox';
 
@@ -63,7 +63,7 @@ export class SupabaseStore {
     if (!db.users.length) {
       // Clínica nueva: se crea el usuario Dueño con PIN 1234 (se pide cambiarlo al entrar).
       db.settings.clinica = this.clinica.nombre;
-      const dueno = { id: 'u-dueno', nombre: 'Dueño', rol: 'admin', pinHash: await sha256('1234'), adminAccess: true, cedula: '', activo: true, cambiarPin: true, esDueno: true };
+      const dueno = { id: 'u-dueno', nombre: 'Dueño', rol: 'admin', pinHash: await pinHash('u-dueno', '1234'), adminAccess: true, cedula: '', activo: true, cambiarPin: true, esDueno: true };
       await this.put('users', dueno);
       await this.setSettings({ clinica: this.clinica.nombre });
     }

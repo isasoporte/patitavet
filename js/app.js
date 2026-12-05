@@ -1,5 +1,5 @@
 // PatitaVet · app principal
-import { $, $$, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, fmtMes, fmtFechaLarga, sha256, initials, waLink, download, csvCell, patita, icon } from './util.js';
+import { $, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, fmtMes, fmtFechaLarga, sha256, pinHash, initials, waLink, download, csvCell, patita, icon } from './util.js';
 import { crearStore, SETTINGS_BASE } from './store.js';
 import { CONFIG } from './config.js';
 
@@ -89,6 +89,7 @@ async function main() {
   }
   try { ui.menuOpen = localStorage.getItem('patitavet:menu') !== '0'; } catch (e) { /* sin almacenamiento */ }
   if (window.matchMedia('(max-width: 760px)').matches) ui.menuOpen = false;
+  try { const c = JSON.parse(sessionStorage.getItem('patitavet:carrito') || 'null'); if (c && Array.isArray(c.cart)) { ui.cart = c.cart; ui.ventaCliente = c.cliente || ''; } } catch (e) { /* */ }
   const sid = sessionStorage.getItem('patitavet:sesion');
   const u = sid && store.get('users', sid);
   if (u && u.activo !== false) ui.user = u;
@@ -195,14 +196,30 @@ function renderLogin() {
 async function intentarLogin() {
   const u = store.get('users', ui.loginId);
   if (!u) return;
-  const h = await sha256(ui.pin);
-  if (h !== u.pinHash) { ui.pin = ''; render(); toast('PIN incorrecto. Olfatea de nuevo.', 'err'); $('.dots')?.classList.add('shake'); return; }
+  const lock = leerBloqueo(u.id);
+  if (lock.hasta > Date.now()) { ui.pin = ''; render(); return toast(`Demasiados intentos. Espera ${Math.ceil((lock.hasta - Date.now()) / 1000)} segundos.`, 'err'); }
+  if (!(await pinCorrecto(u, ui.pin))) {
+    lock.n = (lock.n || 0) + 1;
+    if (lock.n >= 5) { lock.hasta = Date.now() + 60000; lock.n = 0; }
+    guardarBloqueo(u.id, lock);
+    ui.pin = ''; render(); toast(lock.hasta > Date.now() ? 'Demasiados intentos. Espera 1 minuto.' : 'PIN incorrecto. Olfatea de nuevo.', 'err'); $('.dots')?.classList.add('shake'); return;
+  }
+  guardarBloqueo(u.id, { n: 0, hasta: 0 });
   ui.user = u; ui.pin = ''; ui.loginId = null; ui.screen = 'inicio';
   sessionStorage.setItem('patitavet:sesion', u.id);
   render();
   if (u.cambiarPin) modalCambiarPin(true);
 }
-function logout() { ui.user = null; ui.cart = []; ui.ventaCliente = ''; sessionStorage.removeItem('patitavet:sesion'); closeModal(); render(); }
+// PIN: hash con sal por usuario; los PIN guardados con el formato anterior se actualizan al entrar.
+async function pinCorrecto(u, pin) {
+  if (u.pinHash === await pinHash(u.id, pin)) return true;
+  if (u.pinHash === await sha256(pin)) { u.pinHash = await pinHash(u.id, pin); await store.put('users', u); return true; }
+  return false;
+}
+function leerBloqueo(id) { try { return JSON.parse(localStorage.getItem('patitavet:bloqueo:' + id) || '{}'); } catch (e) { return {}; } }
+function guardarBloqueo(id, v) { try { localStorage.setItem('patitavet:bloqueo:' + id, JSON.stringify(v)); } catch (e) { /* */ } }
+function guardarCarrito() { try { sessionStorage.setItem('patitavet:carrito', JSON.stringify({ cart: ui.cart, cliente: ui.ventaCliente })); } catch (e) { /* */ } }
+function logout() { ui.user = null; ui.cart = []; ui.ventaCliente = ''; guardarCarrito(); sessionStorage.removeItem('patitavet:sesion'); closeModal(); render(); }
 
 // ───────── Pantallas ─────────
 const SCREEN_RENDER = {
@@ -399,6 +416,7 @@ const PARTS = {
   },
   cart() {
     const c = ui.cart;
+    guardarCarrito();
     const n = c.reduce((a, l) => a + l.q, 0);
     const sub = c.reduce((a, l) => a + l.precio * l.q, 0);
     const tot = c.reduce((a, l) => a + lineTotal(l), 0);
@@ -706,7 +724,7 @@ const actions = {
   verPaciente: (d) => modalPaciente(d.id),
   togglePromo: async (d) => { const p = pac(d.id); p.promos = !p.promos; await store.put('pacientes', p); refresh(); },
   canjear: async (d) => { const p = pac(d.id); const f = store.get('fidelidad', d.f); p.sellos[d.f] = Math.max(0, (p.sellos[d.f] || 0) - f.sellos); await store.put('pacientes', p); toast(`Premio canjeado: ${f.premio}. ¡Colita feliz!`); refresh(); },
-  borrarPaciente: (d) => confirmar('Se eliminará el paciente. Su historial queda en los respaldos anteriores.', async () => { await store.del('pacientes', d.id); toast('Paciente eliminado.'); refresh(); }, 'Eliminar'),
+  borrarPaciente: (d) => confirmar('Se eliminará el paciente y se cancelarán sus citas pendientes. Su historial queda en los respaldos anteriores.', async () => { for (const c of store.all('citas').filter((x) => x.pacienteId === d.id && x.estado === 'Pendiente')) { c.estado = 'Cancelada'; await store.put('citas', c); } await store.del('pacientes', d.id); if (ui.ventaCliente === d.id) ui.ventaCliente = ''; toast('Paciente eliminado.'); refresh(); }, 'Eliminar'),
   venderA: (d) => { ui.ventaCliente = d.id; ui.ventaTab = 'vender'; actions.go({ id: 'venta' }); },
   recetaA: (d) => { ui.recetaPac = d.id; actions.go({ id: 'receta' }); },
 
@@ -758,7 +776,7 @@ const actions = {
   entradaStock: (d) => { const p = store.get('productos', d.id); openModal(() => `<h2>Entrada de mercancía</h2><p class="muted">${esc(p.nombre)} · hoy hay ${p.stock}</p><form data-form="entrada" data-id="${p.id}" class="stack">${field('Piezas que llegaron', '<input class="input" type="number" min="1" name="q" required>')}${field('Costo total (opcional, se registra como gasto)', '<input class="input" type="number" min="0" step="0.01" name="costo">')}<button class="btn" type="submit">Sumar al inventario</button></form>`); },
   editarProducto: (d) => modalProductoForm(d.id),
   editarServicio: (d) => modalServicioForm(d.id),
-  setDescProd: async (d) => { const p = store.get('productos', d.id); p.desc = Number(d.v); await store.put('productos', p); ui.cart.filter((l) => l.tipo === 'producto' && l.refId === p.id).forEach((l) => { l.precio = precioFinal(p); }); refresh(); },
+  setDescProd: async (d) => { const p = store.get('productos', d.id); p.desc = Number(d.v); await store.put('productos', p); sincronizarPrecios(p); refresh(); },
   copiarCampana: async () => { try { await navigator.clipboard.writeText(fill(store.settings.campana, { clinica: store.settings.clinica })); toast('Mensaje copiado.'); } catch (e) { toast('No se pudo copiar. Selecciona el texto a mano.'); } },
   editarFidelidad: (d) => {
     const f = d.id ? store.get('fidelidad', d.id) : { nombre: '', aplicaA: 'Consultas', sellos: 10, premio: '', activo: true };
@@ -799,10 +817,10 @@ const actions = {
     if (k >= 0) i.aplicaciones.splice(k, 1); else i.aplicaciones.push({ tratId: d.t, fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id });
     await store.put('internados', i); refresh();
   },
-  borrarTrat: async (d) => { const i = store.get('internados', d.id); i.tratamientos = i.tratamientos.filter((t) => t.id !== d.t); await store.put('internados', i); refresh(); },
+  borrarTrat: (d) => { const i = store.get('internados', d.id); const t = i.tratamientos.find((x) => x.id === d.t); confirmar(`¿Quitar “${t ? t.hora + ' · ' + t.descripcion : 'tratamiento'}” de la hoja de tratamiento?`, async () => { i.tratamientos = i.tratamientos.filter((x) => x.id !== d.t); await store.put('internados', i); refresh(); modalInternado(i.id); }, 'Quitar'); },
   darAlta: (d) => {
     const i = store.get('internados', d.id); const dias = Math.max(1, diffDays(hoy(), i.ingreso) + 1);
-    openModal(() => `<h2>Dar de alta</h2><p class="muted">${esc((pac(i.pacienteId) || {}).mascota || '')} estuvo ${dias} día(s) internado.</p><form data-form="alta" data-id="${i.id}" class="stack">${canAccess('venta') || isAdmin() ? `<label class="check"><input type="checkbox" name="cargo" checked><span>Agregar ${dias} día(s) de hospitalización a la canasta de Venta</span></label>` : '<p class="hint">Caja cobrará la hospitalización.</p>'}${field('Nota de alta', '<textarea class="input" name="nota" rows="2" placeholder="Indicaciones para casa"></textarea>')}<button class="btn warm" type="submit">Confirmar alta</button></form>`);
+    openModal(() => `<h2>Dar de alta</h2><p class="muted">${esc((pac(i.pacienteId) || {}).mascota || '')} estuvo ${dias} día(s) internado.</p><form data-form="alta" data-id="${i.id}" class="stack">${canAccess('venta') ? `<label class="check"><input type="checkbox" name="cargo" checked><span>Agregar ${dias} día(s) de hospitalización a la canasta de Venta</span></label>` : '<p class="hint">Caja cobrará la hospitalización.</p>'}${field('Nota de alta', '<textarea class="input" name="nota" rows="2" placeholder="Indicaciones para casa"></textarea>')}<button class="btn warm" type="submit">Confirmar alta</button></form>`);
   },
   nuevaJaula: async () => { const n = store.all('jaulas').length + 1; await store.put('jaulas', { id: uid(), nombre: 'Jaula ' + n }); refresh(); },
 
@@ -832,6 +850,8 @@ const actions = {
   borrarDemo: () => confirmar('Se borran pacientes, ventas, productos y usuarios de ejemplo. Solo queda tu usuario de Dueño. No se puede deshacer.', async () => { await store.borrarEjemplos({ ...ui.user }); await store.setSettings({ demo: false, clinica: store.settings.clinica === 'Veterinaria Demo' ? 'Mi Veterinaria' : store.settings.clinica }); ui.cart = []; toast('Listo. ¡A llenar tu manada!'); render(); }, 'Borrar todo')
 };
 
+function sincronizarPrecios(p) { ui.cart.filter((l) => l.tipo === 'producto' && l.refId === p.id).forEach((l) => { l.precio = precioFinal(p); l.nombre = p.nombre; l.grupo = p.grupo; }); guardarCarrito(); }
+
 async function finalizarVenta(folio) {
   const lineas = ui.cart.map((l) => ({ ...l }));
   for (const l of lineas) if (l.tipo === 'producto') { const p = store.get('productos', l.refId); if (!p || p.stock < l.q) return toast(`No hay suficiente ${l.nombre}.`); }
@@ -847,12 +867,12 @@ async function finalizarVenta(folio) {
     p.sellos = p.sellos || {};
     store.all('fidelidad').filter((f) => f.activo).forEach((f) => {
       const n = lineas.filter((l) => f.aplicaA === 'Todo' || l.rubro === f.aplicaA || (l.tipo === 'producto' && (f.aplicaA === 'Productos' || l.cat === f.aplicaA))).reduce((a, l) => a + l.q, 0);
-      if (n) { p.sellos[f.id] = (p.sellos[f.id] || 0) + n; if (p.sellos[f.id] >= f.sellos) v.premios.push(`¡${p.mascota} completó su tarjeta de ${f.nombre}! Premio: ${f.premio}`); }
+      if (n) { p.sellos[f.id] = (p.sellos[f.id] || 0) + n; if (p.sellos[f.id] >= f.sellos) v.premios.push(`¡${p.mascota} ya tiene premio en su tarjeta de ${f.nombre}: ${f.premio}! Canjéalo en su ficha.`); }
     });
     await store.put('pacientes', p);
   }
   await store.put('ventas', v);
-  ui.cart = []; ui.ventaCliente = '';
+  ui.cart = []; ui.ventaCliente = ''; guardarCarrito();
   ui.modal = null; $('#modal-root').innerHTML = '';
   refresh();
   openModal(() => `<h2>¡Venta registrada, cola feliz!</h2>${ticketHTML(v)}<div class="row end"><button class="btn ghost" data-action="closeModal">Nueva venta</button><button class="btn" data-action="imprimirTicket" data-id="${v.id}">${icon.print} Imprimir ticket</button></div>`);
@@ -907,7 +927,7 @@ const forms = {
     const id = form.dataset.id;
     const p = id ? store.get('productos', id) : { id: uid() };
     Object.assign(p, { nombre: f.nombre.trim(), cat: f.cat, grupo: f.grupo, precio: Number(f.precio), costo: Number(f.costo || 0), stock: Number(f.stock), minimo: Number(f.minimo || 0), desc: Math.min(90, Number(f.desc || 0)), activo: !!f.activo });
-    await store.put('productos', p); toast('Producto guardado.'); closeModal(); refresh();
+    await store.put('productos', p); sincronizarPrecios(p); toast('Producto guardado.'); closeModal(); refresh();
   },
   async servicio(f, form) {
     const id = form.dataset.id;
@@ -957,17 +977,17 @@ const forms = {
     u.nombre = f.nombre.trim();
     if (u.rol !== 'admin') { u.rol = f.rol || u.rol || 'vet'; u.activo = !!f.activo; if (esDueno()) u.adminAccess = !!f.adminAccess; }
     u.cedula = (f.cedula || '').trim();
-    if (f.pin) { if (!/^\d{4,6}$/.test(f.pin)) return toast('El PIN debe tener de 4 a 6 números.'); u.pinHash = await sha256(f.pin); u.cambiarPin = false; }
+    if (f.pin) { if (!/^\d{4,6}$/.test(f.pin)) return toast('El PIN debe tener de 4 a 6 números.'); u.pinHash = await pinHash(u.id, f.pin); u.cambiarPin = false; }
     await store.put('users', u);
     if (ui.user.id === u.id) ui.user = u;
     toast('Usuario guardado.'); closeModal(); render();
   },
   async clinica(f) { await store.setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo }); toast('Ajustes guardados.'); render(); },
   async pin(f) {
-    if (f.actual !== undefined && (await sha256(f.actual)) !== ui.user.pinHash) return toast('El PIN actual no coincide.');
+    if (f.actual !== undefined && !(await pinCorrecto(ui.user, f.actual))) return toast('El PIN actual no coincide.');
     if (f.nuevo !== f.conf) return toast('Los PIN no coinciden.');
     if (['1234', '1111', '2222', '0000'].includes(f.nuevo)) return toast('Elige un PIN menos obvio.');
-    const u = store.get('users', ui.user.id); u.pinHash = await sha256(f.nuevo); u.cambiarPin = false; await store.put('users', u); ui.user = u;
+    const u = store.get('users', ui.user.id); u.pinHash = await pinHash(u.id, f.nuevo); u.cambiarPin = false; await store.put('users', u); ui.user = u;
     if (ui.modal) ui.modal.locked = false; closeModal(); toast('PIN actualizado.');
   }
 };
@@ -978,12 +998,13 @@ const changes = {
   agendaFecha: (el) => { if (el.value) { ui.agendaFecha = el.value; refresh(); } },
   mes: (el) => { if (el.value) { ui.mes = el.value; refresh(); } },
   descLinea: (el) => { const l = ui.cart[Number(el.dataset.i)]; if (l) { l.desc = Math.max(0, Math.min(100, Number(el.value) || 0)); refreshPart('cart'); } },
-  descProd: async (el) => { const p = store.get('productos', el.dataset.id); p.desc = Math.max(0, Math.min(90, Number(el.value) || 0)); await store.put('productos', p); refresh(); },
+  descProd: async (el) => { const p = store.get('productos', el.dataset.id); p.desc = Math.max(0, Math.min(90, Number(el.value) || 0)); await store.put('productos', p); sincronizarPrecios(p); refresh(); },
   restaurar: (el) => {
     const file = el.files[0]; if (!file) return;
     const rd = new FileReader();
     rd.onload = () => confirmar('Se reemplazarán TODOS los datos actuales por los del respaldo.', async () => { try { await store.importar(rd.result); toast('Respaldo restaurado.'); logout(); } catch (e) { toast(e.message, 'err'); } }, 'Restaurar');
     rd.readAsText(file);
+    el.value = '';
   }
 };
 

@@ -26,6 +26,8 @@ export async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+export const pinHash = (userId, pin) => sha256(`patitavet:${userId}:${pin}`);
+
 export const initials = (nombre) => String(nombre || '?').replace(/^(Dra?\.|Sra?\.|Lic\.)\s*/i, '').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
 
 // Teléfono a enlace de WhatsApp (México por defecto)
