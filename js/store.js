@@ -1,8 +1,9 @@
 // Capa de datos. Misma interfaz para modo local y Supabase.
 import { CONFIG } from './config.js';
 import { semilla } from './seed.js';
+import { idb, uid } from './util.js';
 
-export const COLECCIONES = ['users', 'pacientes', 'historial', 'vacunas', 'citas', 'productos', 'servicios', 'ventas', 'gastos', 'recetas', 'estetica', 'jaulas', 'internados', 'fidelidad'];
+export const COLECCIONES = ['users', 'pacientes', 'historial', 'vacunas', 'citas', 'productos', 'servicios', 'ventas', 'gastos', 'recetas', 'estetica', 'jaulas', 'internados', 'fidelidad', 'turnos', 'cobros'];
 const LS_KEY = 'patitavet:v1';
 
 export const SETTINGS_BASE = {
@@ -10,10 +11,13 @@ export const SETTINGS_BASE = {
   telefono: '',
   direccion: '',
   edicion: 'plus',
+  logo: '',
+  tema: { color: '#0F766E', fuente: 'Nunito', tamano: 'normal', interfaz: 'lateral', modo: 'claro' },
   folioReceta: 1,
   recordatorios: { a7: true, a1: true, dia: true, tarde: true },
   msgVacuna: '¡Guau! Hola {dueno}, a {mascota} le toca su vacuna {vacuna} el {fecha}. ¿Le apartamos su lugarcito? Responde SÍ y lo agendamos. — {clinica}',
   msgCita: 'Hola {dueno}, te recordamos la cita de {mascota} el {fecha} a las {hora} en {clinica}. ¡Te esperamos, colita feliz!',
+  msgTicket: '¡Gracias por tu compra en {clinica}! Aquí está tu ticket:',
   msgListo: '¡Hola {dueno}! {mascota} ya está bañadito y guapísimo, listo para volver a casa. — {clinica}',
   campana: '¡Miau! Este mes tu peludito tiene 10% en croquetas. Muestra este mensaje en caja. — {clinica}',
   planesVacuna: [
@@ -30,7 +34,7 @@ function vacia() {
 }
 
 class LocalStore {
-  constructor() { this.db = null; this.modo = 'local'; }
+  constructor() { this.db = null; this.modo = 'local'; this.imgCache = new Map(); }
   async init() {
     let raw = null;
     try { raw = localStorage.getItem(LS_KEY); } catch (e) { raw = null; }
@@ -40,6 +44,7 @@ class LocalStore {
     if (!this.db) { this.db = await semilla(vacia()); this._persist(); }
     COLECCIONES.forEach((c) => { if (!Array.isArray(this.db[c])) this.db[c] = []; });
     this.db.settings = { ...structuredClone(SETTINGS_BASE), ...(this.db.settings || {}) };
+    this.db.settings.tema = { ...SETTINGS_BASE.tema, ...(this.db.settings.tema || {}) };
     // Si la app está abierta en otra pestaña, se toman sus cambios para no pisarlos.
     window.addEventListener('storage', (e) => {
       if (e.key !== LS_KEY || !e.newValue) return;
@@ -64,11 +69,16 @@ class LocalStore {
   async putMany(col, recs) { for (const r of recs) { const arr = this.db[col]; const i = arr.findIndex((x) => x.id === r.id); r.actualizado = new Date().toISOString(); if (i >= 0) arr[i] = r; else arr.push(r); } this._persist(); }
   async del(col, id) { this.db[col] = this.db[col].filter((r) => r.id !== id); this._persist(); }
   async setSettings(patch) { this.db.settings = { ...this.db.settings, ...patch }; this._persist(); }
-  exportar() { return JSON.stringify({ app: 'PatitaVet', version: CONFIG.VERSION, fecha: new Date().toISOString(), datos: this.db }, null, 2); }
+  // Imágenes (fotos, comprobantes, logo) en IndexedDB
+  async guardarImagen(dataUrl) { const id = 'img-' + uid(); await idb.set(id, dataUrl); this.imgCache.set(id, dataUrl); return id; }
+  async imagen(id) { if (!id) return null; if (this.imgCache.has(id)) return this.imgCache.get(id); const v = await idb.get(id); if (v) this.imgCache.set(id, v); return v || null; }
+  async borrarImagen(id) { if (!id) return; this.imgCache.delete(id); await idb.del(id); }
+  async exportar() { const imagenes = await idb.todo().catch(() => ({})); return JSON.stringify({ app: 'PatitaVet', version: CONFIG.VERSION, fecha: new Date().toISOString(), datos: this.db, imagenes }, null, 2); }
   async importar(texto) {
     const j = JSON.parse(texto);
     const datos = j.datos || j;
     if (!datos.settings || !Array.isArray(datos.users)) throw new Error('El archivo no es un respaldo de PatitaVet.');
+    for (const [k, v] of Object.entries(j.imagenes || {})) await idb.set(k, v);
     this.db = datos;
     COLECCIONES.forEach((c) => { if (!Array.isArray(this.db[c])) this.db[c] = []; });
     this._persist();

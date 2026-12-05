@@ -86,3 +86,20 @@ begin
   return v_clinica;
 end; $$;
 revoke all on function public.crear_clinica(text, text, text) from public, anon, authenticated;
+
+-- Imágenes (fotos de pacientes y productos, comprobantes de transferencia, logo)
+insert into storage.buckets (id, name, public) values ('imagenes', 'imagenes', false)
+on conflict (id) do nothing;
+
+drop policy if exists imagenes_select on storage.objects;
+create policy imagenes_select on storage.objects for select
+  using (bucket_id = 'imagenes' and public.es_miembro(((storage.foldername(name))[1])::uuid));
+drop policy if exists imagenes_insert on storage.objects;
+create policy imagenes_insert on storage.objects for insert
+  with check (bucket_id = 'imagenes' and public.es_miembro(((storage.foldername(name))[1])::uuid));
+drop policy if exists imagenes_update on storage.objects;
+create policy imagenes_update on storage.objects for update
+  using (bucket_id = 'imagenes' and public.es_miembro(((storage.foldername(name))[1])::uuid));
+drop policy if exists imagenes_delete on storage.objects;
+create policy imagenes_delete on storage.objects for delete
+  using (bucket_id = 'imagenes' and public.es_miembro(((storage.foldername(name))[1])::uuid));

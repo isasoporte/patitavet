@@ -1,14 +1,14 @@
 // Conector a Supabase: misma interfaz que el modo local.
 // Guarda cada registro como documento JSON en la tabla "registros" (ver supabase/schema.sql),
 // recibe cambios en tiempo real y guarda en cola lo que no se pudo enviar por falta de internet.
-import { pinHash } from './util.js';
+import { pinHash, uid } from './util.js';
 
 const OUTBOX = 'patitavet:outbox';
 
 export class SupabaseStore {
   constructor(cfg, deps) {
     this.cfg = cfg; this.deps = deps; this.modo = 'supabase';
-    this.db = null; this.sb = null; this.clinica = null;
+    this.db = null; this.sb = null; this.clinica = null; this.imgCache = new Map();
   }
 
   async init() {
@@ -67,6 +67,7 @@ export class SupabaseStore {
       await this.put('users', dueno);
       await this.setSettings({ clinica: this.clinica.nombre });
     }
+    this.db.settings.tema = { ...this.deps.SETTINGS_BASE.tema, ...(this.db.settings.tema || {}) };
     // La versión la controla la licencia, no la clínica.
     this.db.settings.edicion = this.clinica.edicion;
   }
@@ -132,7 +133,26 @@ export class SupabaseStore {
     const { edicion: _e, ...guardar } = this.db.settings;
     await this._op({ tipo: 'put', col: 'settings', id: 'main', data: guardar });
   }
-  exportar() { return JSON.stringify({ app: 'PatitaVet', version: this.cfg.VERSION, fecha: new Date().toISOString(), datos: this.db }, null, 2); }
+  // Imágenes en Supabase Storage (bucket "imagenes", una carpeta por clínica)
+  _ruta(id) { return `${this.clinica.id}/${id}.jpg`; }
+  async guardarImagen(dataUrl) {
+    const id = 'img-' + uid();
+    const blob = await (await fetch(dataUrl)).blob();
+    const { error } = await this.sb.storage.from('imagenes').upload(this._ruta(id), blob, { contentType: 'image/jpeg', upsert: true });
+    if (error) throw new Error('No se pudo subir la imagen: ' + error.message);
+    this.imgCache.set(id, dataUrl);
+    return id;
+  }
+  async imagen(id) {
+    if (!id) return null;
+    if (this.imgCache.has(id)) return this.imgCache.get(id);
+    const { data, error } = await this.sb.storage.from('imagenes').createSignedUrl(this._ruta(id), 3600);
+    if (error) return null;
+    this.imgCache.set(id, data.signedUrl);
+    return data.signedUrl;
+  }
+  async borrarImagen(id) { if (!id) return; this.imgCache.delete(id); await this.sb.storage.from('imagenes').remove([this._ruta(id)]); }
+  async exportar() { return JSON.stringify({ app: 'PatitaVet', version: this.cfg.VERSION, fecha: new Date().toISOString(), datos: this.db }, null, 2); }
   async importar(texto) {
     const j = JSON.parse(texto); const datos = j.datos || j;
     if (!datos.settings || !Array.isArray(datos.users)) throw new Error('El archivo no es un respaldo de PatitaVet.');

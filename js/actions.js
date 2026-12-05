@@ -1,0 +1,465 @@
+// Acciones de botones, formularios y cambios en campos.
+import { $, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, sha256, pinHash, waLink, download, csvCell, comprimirImagen, icon } from './util.js';
+import {
+  st, ui, hooks, EDICIONES, esDueno, isAdmin, esVet, canAccess, pac, userBy, lineTotal, precioFinal, CATS, hasEst, hasHosp, internadosActivos,
+  chip, field, openModal, refreshModal, closeModal, toast, confirmar, verFoto, vistaPrevia, imprimirPreview, descargarWord, aplicarTema, tema, pacOptions, pickImg
+} from './core.js';
+import { SETTINGS_BASE } from './store.js';
+import { ticketHTML, ticketWA, recetaHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
+import { ventasFiltradas, rangoVentas } from './screens.js';
+import {
+  modalPaciente, modalPacienteForm, modalTurno, modalConsulta, modalCita, modalProducto, modalProductoForm, modalServicioForm, modalInternado,
+  modalCambiarPin, modalCobro, cambioHTML, totalCanasta, modalResultadoVenta, modalVenta, modalPerfil
+} from './modals.js';
+
+const { render, refresh, refreshPart } = { render: (...a) => hooks.render(...a), refresh: (...a) => hooks.refresh(...a), refreshPart: (...a) => hooks.refreshPart(...a) };
+
+let ventaAbierta = '';
+export function guardarCarrito() { try { sessionStorage.setItem('patitavet:carrito', JSON.stringify({ cart: ui.cart, cliente: ui.ventaCliente })); } catch (e) { /* */ } }
+function sincronizarPrecios(p) { ui.cart.filter((l) => l.tipo === 'producto' && l.refId === p.id).forEach((l) => { l.precio = precioFinal(p); l.nombre = p.nombre; l.grupo = p.grupo; }); guardarCarrito(); }
+const abrirEnlace = (url) => { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); };
+
+// Guarda la imagen elegida en el formulario (key) y devuelve el id final para el registro.
+async function resolverImagen(key, actual) {
+  const t = ui.tmp[key];
+  if (t === '__quitar__') { if (actual) await st().borrarImagen(actual).catch(() => {}); return ''; }
+  if (typeof t === 'string' && t.startsWith('data:')) { const id = await st().guardarImagen(t); if (actual) await st().borrarImagen(actual).catch(() => {}); return id; }
+  return actual || '';
+}
+async function resolverImagenes(key) { const arr = ui.tmp[key] || []; const ids = []; for (const d of arr) ids.push(await st().guardarImagen(d)); return ids; }
+
+export const actions = {
+  go: (d) => { ui.screen = d.id; if (window.matchMedia('(max-width: 760px)').matches && document.body.classList.contains('ui-lateral')) ui.menuOpen = false; closeModal(); render(); $('#main')?.scrollTo(0, 0); },
+  toggleMenu: () => { ui.menuOpen = !ui.menuOpen; try { localStorage.setItem('patitavet:menu', ui.menuOpen ? '1' : '0'); } catch (e) { /* */ } $('.shell')?.classList.toggle('collapsed', !ui.menuOpen); const b = $('.side-top .icon-btn'); if (b) { b.setAttribute('aria-label', ui.menuOpen ? 'Ocultar menú' : 'Mostrar menú'); b.setAttribute('aria-expanded', ui.menuOpen); } },
+  closeModal: () => closeModal(),
+  confirmOk: async () => { const fn = ui.confirmFn; ui.confirmFn = null; closeModal(); if (fn) await fn(); },
+  verFoto: (d) => verFoto(d.id),
+  quitarImgTmp: (d) => { ui.tmp[d.key] = '__quitar__'; const p = document.getElementById('prev-' + d.key); if (p) p.innerHTML = icon.camera; },
+  previewPrint: () => imprimirPreview(),
+  previewWord: () => { if (ui.preview) descargarWord(ui.preview.html, ui.preview.archivo); },
+  perfil: () => modalPerfil(),
+  cambiarPin: () => modalCambiarPin(false),
+
+  // pacientes
+  nuevoPaciente: () => modalPacienteForm(),
+  editarPaciente: (d) => modalPacienteForm(d.id),
+  verPaciente: (d) => modalPaciente(d.id),
+  pacFiltro: (d) => { ui.pacFiltro = d.k; refresh(); },
+  togglePromo: async (d) => { const p = pac(d.id); p.promos = !p.promos; await st().put('pacientes', p); refresh(); },
+  canjear: async (d) => { const p = pac(d.id); const f = st().get('fidelidad', d.f); p.sellos[d.f] = Math.max(0, (p.sellos[d.f] || 0) - f.sellos); await st().put('pacientes', p); toast(`Premio canjeado: ${f.premio}. ¡Colita feliz!`); refresh(); },
+  borrarPaciente: (d) => confirmar('Se eliminará el paciente y se cancelarán sus citas pendientes. Su historial queda en los respaldos anteriores.', async () => {
+    for (const c of st().all('citas').filter((x) => x.pacienteId === d.id && x.estado === 'Pendiente')) { c.estado = 'Cancelada'; await st().put('citas', c); }
+    for (const t of st().all('turnos').filter((x) => x.pacienteId === d.id && x.estado !== 'terminado')) await st().del('turnos', t.id);
+    const p = pac(d.id); if (p && p.foto) await st().borrarImagen(p.foto).catch(() => {});
+    await st().del('pacientes', d.id); if (ui.ventaCliente === d.id) ui.ventaCliente = ''; toast('Paciente eliminado.'); refresh();
+  }, 'Eliminar'),
+  venderA: (d) => { ui.ventaCliente = d.id; ui.ventaTab = 'vender'; guardarCarrito(); actions.go({ id: 'venta' }); },
+  recetaA: (d) => { ui.recetaPac = d.id; actions.go({ id: 'receta' }); },
+
+  // consulta
+  aConsulta: (d) => modalTurno(d.pac),
+  atender: async (d) => { const t = st().get('turnos', d.id); if (t.estado === 'espera') { t.estado = 'consulta'; t.vetId = ui.user.id; t.inicio = new Date().toISOString(); await st().put('turnos', t); refresh(); } modalConsulta(t.id); },
+  quitarTurno: (d) => confirmar('¿Quitar a este paciente de la sala de espera?', async () => { await st().del('turnos', d.id); refresh(); }, 'Quitar'),
+  guardarBorrador: async (d) => {
+    const form = document.querySelector('form[data-form=consulta]'); const f = Object.fromEntries(new FormData(form));
+    const t = st().get('turnos', d.id); t.borrador = { motivo: f.motivo, peso: f.peso, temp: f.temp, fc: f.fc, fr: f.fr, hallazgos: f.hallazgos, diagnostico: f.diagnostico, tratamiento: f.tratamiento };
+    await st().put('turnos', t); closeModal(); refresh(); toast('Consulta guardada. Puedes continuarla después.');
+  },
+  llego: async (d) => {
+    const c = st().get('citas', d.id);
+    await st().put('turnos', { id: uid(), pacienteId: c.pacienteId, motivo: c.motivo, vetId: '', estado: 'espera', llegada: new Date().toISOString(), fecha: hoy(), creadoPor: ui.user.id, citaId: c.id });
+    c.estado = 'En consulta'; await st().put('citas', c);
+    toast('¡Llegó! Ya está en la sala de espera del veterinario.'); refresh();
+  },
+
+  // agenda
+  nuevaCita: (d) => modalCita(d.cita, d.pac),
+  citaEstado: async (d) => { const c = st().get('citas', d.id); c.estado = d.e; await st().put('citas', c); refresh(); },
+  borrarCita: (d) => confirmar('¿Eliminar esta cita?', async () => { await st().del('citas', d.id); refresh(); }, 'Eliminar'),
+  agendaMover: (d) => { ui.agendaFecha = addDays(ui.agendaFecha, Number(d.d)); refresh(); },
+  agendaHoy: () => { ui.agendaFecha = hoy(); refresh(); },
+
+  // venta
+  ventaTab: (d) => { ui.ventaTab = d.id; refresh(); },
+  goInventario: () => { ui.ventaTab = 'inventario'; actions.go({ id: 'venta' }); },
+  setCat: (d) => { ui.cat = d.c; refresh(); },
+  verProducto: (d) => modalProducto(d.id),
+  addCart: (d) => {
+    if (d.tipo === 'producto') {
+      const p = st().get('productos', d.id);
+      const l = ui.cart.find((x) => x.tipo === 'producto' && x.refId === p.id);
+      if ((l ? l.q : 0) + 1 > p.stock) return toast(`Solo quedan ${p.stock} de ${p.nombre}.`);
+      if (l) l.q++; else ui.cart.push({ tipo: 'producto', refId: p.id, nombre: p.nombre, precio: precioFinal(p), q: 1, desc: 0, rubro: 'Productos', cat: p.cat, grupo: p.grupo });
+    } else {
+      const s = st().get('servicios', d.id);
+      const l = ui.cart.find((x) => x.tipo === 'servicio' && x.refId === s.id && !x.esteticaId && !x.cobroId);
+      if (l) l.q++; else ui.cart.push({ tipo: 'servicio', refId: s.id, nombre: s.nombre, precio: s.precio, q: 1, desc: 0, rubro: s.rubro });
+    }
+    guardarCarrito();
+    if (d.close) { closeModal(); toast('Agregado a la canasta.'); }
+    if (ui.screen === 'venta') { refreshPart('prod'); refreshPart('cart'); }
+  },
+  cartQ: (d) => {
+    const l = ui.cart[Number(d.i)]; if (!l) return;
+    const nq = l.q + Number(d.d);
+    if (l.tipo === 'producto' && nq > st().get('productos', l.refId).stock) return toast('No hay más existencia.');
+    if (nq <= 0) ui.cart.splice(Number(d.i), 1); else l.q = nq;
+    guardarCarrito(); refreshPart('prod'); refreshPart('cart');
+  },
+  vaciarCanasta: () => confirmar('¿Vaciar la canasta?', async () => { ui.cart = []; guardarCarrito(); refresh(); }, 'Vaciar'),
+  cartDesc: (d) => {
+    const i = Number(d.i);
+    openModal(() => { const l = ui.cart[i]; if (!l) return ''; return `<h2>Descuento en esta venta</h2><p class="muted">${esc(l.nombre)}</p><div class="chips">${[0, 5, 10, 15, 20].map((v) => chip(v ? v + '%' : 'Sin', 'setDescLinea', { i, v }, (l.desc || 0) === v)).join('')}</div>${field('Otro porcentaje (0 a 100)', `<input class="input w-auto" type="number" min="0" max="100" value="${l.desc || 0}" data-change="descLinea" data-i="${i}">`)}<div class="row end"><button class="btn" data-action="closeModal">Listo</button></div>`; });
+  },
+  setDescLinea: (d) => { const l = ui.cart[Number(d.i)]; if (l) l.desc = Number(d.v); guardarCarrito(); refreshModal(); refreshPart('cart'); },
+  cargarCobro: (d) => {
+    const c = st().get('cobros', d.id); if (!c) return;
+    c.items.forEach((l) => ui.cart.push({ ...l, cobroId: c.id }));
+    if (c.pacienteId) ui.ventaCliente = c.pacienteId;
+    guardarCarrito(); refresh(); toast('Cargado a la canasta.');
+  },
+  cobrar: () => { if (!ui.cart.length) return toast('La canasta está vacía.'); ui.cobro = null; modalCobro(); },
+  cobroMetodo: (d) => { ui.cobro.metodo = d.m; ui.pago = d.m; refreshModal(); },
+  cobroRapido: (d) => { ui.cobro.recibido = String(d.v); refreshModal(); },
+  confirmarCobro: async () => {
+    const c = ui.cobro; const total = totalCanasta();
+    if (ui.cart.some((l) => l.grupo === 'I' || l.grupo === 'II') && !c.folio.trim()) return toast('Escribe el folio de la receta.', 'err');
+    if (c.metodo === 'Efectivo' && c.recibido && Number(c.recibido) < total) return toast('El pago no alcanza el total.', 'err');
+    if (c.metodo === 'Transferencia' && !c.referencia.trim() && !ui.tmp.comprobante) return toast('Anota la referencia o agrega la foto del comprobante.', 'err');
+    await finalizarVenta();
+  },
+  previewTicket: (d) => { const v = st().get('ventas', d.id); const p = pac(v.pacienteId); vistaPrevia(ticketHTML(v), { titulo: 'Ticket ' + v.id.slice(0, 8).toUpperCase(), archivo: 'ticket_' + v.id.slice(0, 8), ticket: true, wa: p && p.telefono ? ticketWA(v, p.telefono) : '' }); },
+  entradaStock: (d) => { const p = st().get('productos', d.id); openModal(() => `<h2>Entrada de mercancía</h2><p class="muted">${esc(p.nombre)} · hoy hay ${p.stock}</p><form data-form="entrada" data-id="${p.id}" class="stack">${field('Piezas que llegaron', '<input class="input" type="number" min="1" name="q" required>')}${field('Costo total (opcional, se registra como gasto)', '<input class="input" type="number" min="0" step="0.01" name="costo">')}<button class="btn" type="submit">Sumar al inventario</button></form>`); },
+  editarProducto: (d) => modalProductoForm(d.id),
+  editarServicio: (d) => modalServicioForm(d.id),
+  setDescProd: async (d) => { const p = st().get('productos', d.id); p.desc = Number(d.v); await st().put('productos', p); sincronizarPrecios(p); refresh(); },
+
+  // ventas (dueño)
+  ventasRango: (d) => { ui.ventasRango = d.k; refresh(); },
+  ventasMetodo: (d) => { ui.ventasMetodo = d.m; refreshPart('ventas'); refresh(); },
+  verVenta: (d) => { ui.tmp = {}; ventaAbierta = d.id; modalVenta(d.id); },
+  exportVentas: () => { const [a, b] = rangoVentas(); toast('Listo: ' + exportarVentas(ventasFiltradas().filter((v) => !v.cancelada), a, b)); },
+  quitarComprobante: (d) => confirmar('¿Quitar el comprobante de esta venta?', async () => { const v = st().get('ventas', d.id); await st().borrarImagen(v.pagoDet.comprobante).catch(() => {}); v.pagoDet.comprobante = ''; await st().put('ventas', v); modalVenta(v.id); }, 'Quitar'),
+  cancelarVenta: (d) => {
+    const v = st().get('ventas', d.id);
+    openModal(() => `<h2>Cancelar venta</h2><p class="muted">Ticket ${v.id.slice(0, 8).toUpperCase()} · ${money(v.total)}. Los productos regresan al inventario y la venta deja de contar en ingresos.</p><form data-form="cancelarVenta" data-id="${v.id}" class="stack">${field('Motivo', '<input class="input" name="motivo" required placeholder="Ej. Devolución, cobro duplicado">')}<button class="btn danger" type="submit">Cancelar venta</button></form>`);
+  },
+
+  // promociones
+  copiarCampana: async () => { try { await navigator.clipboard.writeText(st().settings.campana.replace('{clinica}', st().settings.clinica)); toast('Mensaje copiado.'); } catch (e) { toast('No se pudo copiar. Selecciona el texto a mano.'); } },
+  editarFidelidad: (d) => {
+    const f = d.id ? st().get('fidelidad', d.id) : { nombre: '', aplicaA: 'Consultas', sellos: 10, premio: '', activo: true };
+    const ops = ['Consultas', ...CATS, 'Productos', 'Todo'].concat(hasEst() ? ['Estética'] : [], hasHosp() ? ['Hospital'] : []);
+    openModal(() => `<h2>${d.id ? 'Editar tarjeta' : 'Nueva tarjeta de fidelidad'}</h2><form data-form="fidelidad" data-id="${d.id || ''}" class="stack">${field('Nombre', `<input class="input" name="nombre" required value="${esc(f.nombre)}" placeholder="Ej. Baños">`)}<div class="grid g2">${field('Suma patitas en', `<select class="input" name="aplicaA">${ops.map((o) => `<option ${f.aplicaA === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`)}${field('Patitas para el premio', `<input class="input" type="number" min="2" max="20" name="sellos" required value="${f.sellos}">`)}</div>${field('Premio', `<input class="input" name="premio" required value="${esc(f.premio)}" placeholder="Ej. El baño 11 es gratis">`)}<div class="row end">${d.id ? `<button class="btn ghost danger-t" type="button" data-action="borrarFidelidad" data-id="${d.id}">Eliminar</button>` : ''}<button class="btn" type="submit">Guardar</button></div></form>`);
+  },
+  borrarFidelidad: (d) => confirmar('¿Eliminar esta tarjeta? Las patitas acumuladas dejarán de mostrarse.', async () => { await st().del('fidelidad', d.id); refresh(); }, 'Eliminar'),
+  toggleFidelidad: async (d) => { const f = st().get('fidelidad', d.id); f.activo = !f.activo; await st().put('fidelidad', f); refresh(); },
+  toggleRecord: async (d) => { const r = { ...(st().settings.recordatorios || {}) }; r[d.k] = !r[d.k]; await st().setSettings({ recordatorios: r }); refresh(); },
+  aplicarVacuna: (d) => {
+    const v = st().get('vacunas', d.id); const p = pac(v.pacienteId);
+    openModal(() => `<h2>Vacuna aplicada</h2><p class="muted">${esc(p.mascota)} · ${esc(v.vacuna)}</p><form data-form="vacuna" data-id="${p.id}" data-close="1" class="stack"><input type="hidden" name="vacuna" value="${esc(v.vacuna)}"><div class="grid g2">${field('Aplicada', `<input class="input" type="date" name="fecha" value="${hoy()}" required>`)}${field('Próxima', `<input class="input" type="date" name="proxima" value="${addDays(hoy(), String(v.vacuna).toLowerCase().includes('despar') ? 90 : 365)}">`)}</div><input class="input" name="lote" placeholder="Lote (opcional)" aria-label="Lote"><button class="btn" type="submit">Registrar</button></form>`);
+  },
+
+  // estética
+  nuevoEstetica: (d) => {
+    const ss = st().all('servicios').filter((s) => s.rubro === 'Estética' && s.activo !== false);
+    openModal(() => `<h2>Recibir mascota en estética</h2><form data-form="estetica" class="stack">${field('Paciente', `<select class="input" name="pacienteId" required>${pacOptions(d.pac || '')}</select>`)}${field('Servicio', `<select class="input" name="servicioId" required>${ss.map((s) => `<option value="${s.id}">${esc(s.nombre)} · ${money(s.precio)}</option>`).join('')}</select>`)}${field('Notas (shampoo, corte, comportamiento)', '<input class="input" name="notas">')}<button class="btn" type="submit">Recibir</button></form>`);
+  },
+  avanzarEst: async (d) => { const t = st().get('estetica', d.id); t.etapa = Math.min(3, t.etapa + 1); await st().put('estetica', t); refresh(); if (t.etapa === 3) toast('¡Listo para recoger! Avisa al dueño por WhatsApp.'); },
+  regresarEst: async (d) => { const t = st().get('estetica', d.id); t.etapa = Math.max(0, t.etapa - 1); await st().put('estetica', t); refresh(); },
+  entregarEst: async (d) => { const t = st().get('estetica', d.id); t.entregado = true; await st().put('estetica', t); toast('Entregado. ¡Hasta la próxima bañadita!'); refresh(); },
+  cobrarEst: (d) => {
+    const t = st().get('estetica', d.id); const s = st().get('servicios', t.servicioId);
+    if (!ui.cart.find((l) => l.esteticaId === t.id)) ui.cart.push({ tipo: 'servicio', refId: t.servicioId, nombre: (s ? s.nombre : 'Estética') + ' · ' + (pac(t.pacienteId) || {}).mascota, precio: t.precio, q: 1, desc: 0, rubro: 'Estética', esteticaId: t.id });
+    ui.ventaCliente = t.pacienteId; ui.ventaTab = 'vender'; guardarCarrito();
+    actions.go({ id: 'venta' }); toast('Servicio agregado a la canasta.');
+  },
+
+  // hospital
+  internar: (d) => {
+    const libres = st().all('jaulas').filter((j) => !internadosActivos().some((i) => i.jaulaId === j.id));
+    if (!libres.length) return toast('No hay jaulas libres.');
+    openModal(() => `<h2>Internar paciente</h2><form data-form="internar" class="stack">${field('Paciente', `<select class="input" name="pacienteId" required>${pacOptions(d.pac || '')}</select>`)}${field('Jaula', `<select class="input" name="jaulaId">${libres.map((j) => `<option value="${j.id}" ${j.id === d.jaula ? 'selected' : ''}>${esc(j.nombre)}</option>`).join('')}</select>`)}${field('Motivo / diagnóstico', '<input class="input" name="motivo" required>')}${field('Fecha de ingreso', `<input class="input" type="date" name="ingreso" value="${hoy()}">`)}<button class="btn warm" type="submit">Internar</button></form>`);
+  },
+  verInternado: (d) => modalInternado(d.id),
+  informe: (d) => { const i = st().get('internados', d.id); const p = pac(i.pacienteId) || {}; vistaPrevia(informeHTML(i), { titulo: 'Informe de hospitalización · ' + (p.mascota || ''), archivo: `informe_hospitalizacion_${p.mascota || 'paciente'}_${hoy()}` }); },
+  aplicarTrat: async (d) => {
+    const i = st().get('internados', d.id);
+    const k = i.aplicaciones.findIndex((a) => a.tratId === d.t && a.fecha === hoy());
+    if (k >= 0) i.aplicaciones.splice(k, 1); else i.aplicaciones.push({ tratId: d.t, fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id });
+    await st().put('internados', i); refresh();
+  },
+  borrarTrat: (d) => { const i = st().get('internados', d.id); const t = i.tratamientos.find((x) => x.id === d.t); confirmar(`¿Quitar “${t ? t.hora + ' · ' + t.descripcion : 'tratamiento'}” de la hoja de tratamiento?`, async () => { i.tratamientos = i.tratamientos.filter((x) => x.id !== d.t); await st().put('internados', i); refresh(); modalInternado(i.id); }, 'Quitar'); },
+  darAlta: (d) => {
+    const i = st().get('internados', d.id); const dias = Math.max(1, diffDays(hoy(), i.ingreso) + 1);
+    openModal(() => `<h2>Dar de alta</h2><p class="muted">${esc((pac(i.pacienteId) || {}).mascota || '')} estuvo ${dias} día(s) internado.</p><form data-form="alta" data-id="${i.id}" class="stack"><label class="check"><input type="checkbox" name="cargo" checked><span>Mandar ${dias} día(s) de hospitalización a caja para cobrar</span></label>${field('Indicaciones de alta', '<textarea class="input" name="nota" rows="2" placeholder="Cuidados en casa"></textarea>')}<button class="btn warm" type="submit">Confirmar alta</button></form>`);
+  },
+  nuevaJaula: async () => { const n = st().all('jaulas').length + 1; await st().put('jaulas', { id: uid(), nombre: 'Jaula ' + n }); refresh(); },
+
+  // receta
+  verReceta: (d) => { const r = st().get('recetas', d.id); vistaPrevia(recetaHTML(r), { titulo: `Receta folio ${r.folio}`, archivo: `receta_${r.folio}` }); },
+  exportRecetas: () => { const filas = [['Folio', 'Fecha', 'Grupo', 'Paciente', 'Propietario', 'Medicamento', 'Presentación', 'Cantidad', 'Indicaciones', 'MVZ', 'Cédula']].concat(st().all('recetas').slice().sort((a, b) => a.folio - b.folio).map((r) => { const p = pac(r.pacienteId) || {}; const u = userBy(r.usuarioId) || {}; return [r.folio, r.fecha, r.grupo, p.mascota, p.dueno, r.medicamento, r.presentacion, r.cantidad, r.indicaciones, u.nombre, u.cedula]; })); download('libro_recetas.csv', '﻿' + filas.map((f) => f.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8'); },
+
+  // administración
+  adminTab: (d) => { ui.adminTab = d.id; ui.tmp = {}; refresh(); },
+  nuevoGasto: () => openModal(() => `<h2>Registrar gasto</h2><form data-form="gasto" class="stack">${field('Concepto', '<input class="input" name="concepto" required placeholder="Ej. Compra de vacunas">')}<div class="grid g2">${field('Categoría', `<select class="input" name="categoria">${['Proveedores', 'Renta', 'Servicios (luz, agua, internet)', 'Nómina', 'Mantenimiento', 'Impuestos', 'Publicidad', 'Otros'].map((c) => `<option>${c}</option>`).join('')}</select>`)}${field('Monto', '<input class="input" type="number" step="0.01" min="0.01" name="monto" required>')}</div>${field('Fecha', `<input class="input" type="date" name="fecha" value="${hoy()}" required>`)}<button class="btn" type="submit">Guardar gasto</button></form>`),
+  borrarGasto: (d) => confirmar('¿Borrar este gasto?', async () => { await st().del('gastos', d.id); refresh(); }, 'Borrar'),
+  exportar: () => openModal(() => `<h2>Exportar para el contador</h2><p class="muted">Resumen, ingresos a detalle (por ticket, rubro y forma de pago) y egresos del mes elegido.</p><div class="stack sm"><button class="opt" data-action="doExport" data-f="xls"><strong>Excel</strong><small>Archivo .xls con 3 hojas: Resumen, Ingresos detalle y Egresos</small></button><button class="opt" data-action="doExport" data-f="csv"><strong>CSV</strong><small>Movimientos en una sola tabla, para cualquier sistema contable</small></button></div><p class="hint">Si emites facturas (CFDI), tu contador las cruza con este reporte.</p>`),
+  doExport: (d) => { const n = exportarContador(d.f); closeModal(); toast('Listo: ' + n); },
+  editarUsuario: (d) => {
+    const u = d.id ? st().get('users', d.id) : { nombre: '', rol: 'vet', cedula: '', activo: true, adminAccess: false };
+    const owner = u.rol === 'admin';
+    openModal(() => `<h2>${d.id ? 'Editar usuario' : 'Nuevo usuario'}</h2><form data-form="usuario" data-id="${d.id || ''}" class="stack">${field('Nombre', `<input class="input" name="nombre" required value="${esc(u.nombre)}">`)}
+      ${owner ? '<p class="hint">Rol: Dueño (administrador siempre).</p>' : field('Rol', `<select class="input" name="rol"><option value="vet" ${u.rol === 'vet' ? 'selected' : ''}>Veterinario(a)</option><option value="cajero" ${u.rol === 'cajero' ? 'selected' : ''}>Caja y recepción</option></select>`)}
+      ${field('Cédula profesional (veterinarios)', `<input class="input" name="cedula" value="${esc(u.cedula)}">`)}
+      ${field(d.id ? 'PIN nuevo (déjalo vacío para no cambiarlo)' : 'PIN (4 a 6 números)', `<input class="input" type="password" inputmode="numeric" name="pin" pattern="[0-9]{4,6}" ${d.id ? '' : 'required'} autocomplete="new-password">`)}
+      ${!owner && esDueno() ? `<label class="check"><input type="checkbox" name="adminAccess" ${u.adminAccess ? 'checked' : ''}><span>Dar acceso a Ventas y Administración</span></label>` : ''}
+      ${!owner ? `<label class="check"><input type="checkbox" name="activo" ${u.activo !== false ? 'checked' : ''}><span>Usuario activo</span></label>` : ''}
+      <button class="btn" type="submit">Guardar</button></form>`);
+  },
+  toggleAdminAccess: async (d) => { if (!esDueno()) return; const u = st().get('users', d.id); u.adminAccess = !u.adminAccess; await st().put('users', u); toast(u.adminAccess ? `${u.nombre} ahora entra a Ventas y Administración.` : `${u.nombre} ya no entra a Ventas ni Administración.`); refresh(); },
+  setEdicion: async (d) => { if (!esDueno()) return; await st().setSettings({ edicion: d.k }); toast('Versión ' + EDICIONES[d.k].nombre + ' activada.'); render(); },
+  setTema: async (d) => { const t = { ...tema(), [d.k]: d.v }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
+  temaDefecto: async () => { const t = { ...SETTINGS_BASE.tema }; await st().setSettings({ tema: t }); aplicarTema(t); render(); toast('Diseño original de vuelta.'); },
+  respaldo: async () => download(`respaldo_patitavet_${hoy()}.json`, await st().exportar(), 'application/json'),
+  borrarDemo: () => confirmar('Se borran pacientes, ventas, productos y usuarios de ejemplo. Solo queda tu usuario de Dueño. No se puede deshacer.', async () => { await st().borrarEjemplos({ ...ui.user }); await st().setSettings({ demo: false, clinica: st().settings.clinica === 'Veterinaria Demo' ? 'Mi Veterinaria' : st().settings.clinica }); ui.cart = []; guardarCarrito(); toast('Listo. ¡A llenar tu manada!'); render(); }, 'Borrar todo')
+};
+
+export async function finalizarVenta() {
+  const c = ui.cobro || { metodo: ui.pago };
+  const lineas = ui.cart.map((l) => ({ ...l }));
+  for (const l of lineas) if (l.tipo === 'producto') { const p = st().get('productos', l.refId); if (!p || p.stock < l.q) return toast(`No hay suficiente ${l.nombre}.`, 'err'); }
+  const subtotal = lineas.reduce((a, l) => a + l.precio * l.q, 0);
+  const total = lineas.reduce((a, l) => a + lineTotal(l), 0);
+  const recibido = c.metodo === 'Efectivo' ? (c.recibido ? Number(c.recibido) : total) : total;
+  let comprobante = '';
+  if (c.metodo === 'Transferencia' && ui.tmp.comprobante && ui.tmp.comprobante !== '__quitar__') comprobante = await st().guardarImagen(ui.tmp.comprobante);
+  const v = {
+    id: uid(), fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id, pacienteId: ui.ventaCliente || '', pago: c.metodo,
+    pagoDet: { metodo: c.metodo, recibido, cambio: c.metodo === 'Efectivo' ? Math.max(0, recibido - total) : 0, referencia: (c.referencia || '').trim(), ultimos: (c.ultimos || '').trim(), comprobante },
+    items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat }) => ({ tipo, refId, nombre, rubro, q, precio, desc, cat: cat || '' })),
+    subtotal, descuento: subtotal - total, total, folioReceta: (c.folio || '').trim(), premios: []
+  };
+  for (const l of lineas) {
+    if (l.tipo === 'producto') { const p = st().get('productos', l.refId); p.stock -= l.q; await st().put('productos', p); }
+    if (l.esteticaId) { const t = st().get('estetica', l.esteticaId); if (t) { t.cobrado = true; await st().put('estetica', t); } }
+  }
+  for (const id of [...new Set(lineas.filter((l) => l.cobroId).map((l) => l.cobroId))]) { const x = st().get('cobros', id); if (x) { x.estado = 'cobrado'; x.ventaId = v.id; await st().put('cobros', x); } }
+  const p = v.pacienteId && pac(v.pacienteId);
+  if (p) {
+    p.sellos = p.sellos || {};
+    st().all('fidelidad').filter((f) => f.activo).forEach((f) => {
+      const n = lineas.filter((l) => f.aplicaA === 'Todo' || l.rubro === f.aplicaA || (l.tipo === 'producto' && (f.aplicaA === 'Productos' || l.cat === f.aplicaA))).reduce((a, l) => a + l.q, 0);
+      if (n) { p.sellos[f.id] = (p.sellos[f.id] || 0) + n; if (p.sellos[f.id] >= f.sellos) v.premios.push(`¡${p.mascota} ya tiene premio en su tarjeta de ${f.nombre}: ${f.premio}! Canjéalo en su ficha.`); }
+    });
+    await st().put('pacientes', p);
+  }
+  await st().put('ventas', v);
+  ui.cart = []; ui.ventaCliente = ''; ui.cobro = null; guardarCarrito();
+  ui.modal = null; ui.tmp = {};
+  refresh();
+  modalResultadoVenta(v);
+}
+
+export const forms = {
+  async paciente(f, form) {
+    const id = form.dataset.id;
+    const p = id ? pac(id) : { id: uid(), sellos: {}, creado: hoy() };
+    Object.assign(p, { mascota: f.mascota.trim(), especie: f.especie, raza: f.raza.trim(), sexo: f.sexo, edad: f.edad.trim(), peso: f.peso.trim(), alergias: f.alergias.trim(), dueno: f.dueno.trim(), telefono: f.telefono.replace(/[^\d+]/g, ''), correo: f.correo.trim(), notas: f.notas.trim(), promos: !!f.promos });
+    p.foto = await resolverImagen('foto', p.foto);
+    await st().put('pacientes', p);
+    if (!id && f.aConsulta) {
+      await st().put('turnos', { id: uid(), pacienteId: p.id, motivo: (f.motivo || '').trim() || 'Consulta', vetId: f.vetId || '', estado: 'espera', llegada: new Date().toISOString(), fecha: hoy(), creadoPor: ui.user.id });
+      closeModal(); toast(`¡${p.mascota} registrado y en sala de espera!`);
+      if (canAccess('consulta')) { ui.screen = 'consulta'; render(); } else refresh();
+      return;
+    }
+    toast(id ? 'Datos actualizados.' : '¡Paciente registrado! Bienvenido a la manada.');
+    closeModal(); refresh(); modalPaciente(p.id);
+  },
+  async turno(f) {
+    if (st().all('turnos').some((t) => t.pacienteId === f.pacienteId && t.estado !== 'terminado')) return toast('Ese paciente ya está en la sala de espera.');
+    await st().put('turnos', { id: uid(), pacienteId: f.pacienteId, motivo: f.motivo.trim() || 'Consulta', vetId: f.vetId || '', estado: 'espera', llegada: new Date().toISOString(), fecha: hoy(), creadoPor: ui.user.id });
+    closeModal(); toast('En sala de espera. El veterinario ya lo ve.');
+    if (ui.screen !== 'consulta' && canAccess('consulta')) actions.go({ id: 'consulta' }); else refresh();
+  },
+  async consulta(f, form) {
+    const t = st().get('turnos', form.dataset.id); const p = pac(t.pacienteId);
+    Object.assign(p, { mascota: f.mascota.trim(), especie: f.especie, raza: f.raza.trim(), sexo: f.sexo, edad: f.edad.trim(), dueno: f.dueno.trim(), telefono: f.telefono.replace(/[^\d+]/g, ''), alergias: f.alergias.trim(), peso: f.peso.trim() || p.peso });
+    await st().put('pacientes', p);
+    const imagenes = await resolverImagenes('consulta');
+    const signos = [f.peso && `Peso ${f.peso} kg`, f.temp && `Temp ${f.temp} °C`, f.fc && `FC ${f.fc}`, f.fr && `FR ${f.fr}`].filter(Boolean).join(' · ');
+    const nota = [f.motivo && `Motivo: ${f.motivo}`, signos && `Signos: ${signos}`, f.hallazgos && `Hallazgos: ${f.hallazgos}`, f.diagnostico && `Diagnóstico: ${f.diagnostico}`, f.tratamiento && `Tratamiento: ${f.tratamiento}`].filter(Boolean).join('\n') || 'Consulta sin notas.';
+    await st().put('historial', { id: uid(), pacienteId: p.id, fecha: hoy(), hora: ahoraHora(), tipo: 'Consulta', nota, usuarioId: ui.user.id, imagenes, consulta: { motivo: f.motivo, peso: f.peso, temp: f.temp, fc: f.fc, fr: f.fr, hallazgos: f.hallazgos, diagnostico: f.diagnostico, tratamiento: f.tratamiento } });
+    const srvIds = new FormData(form).getAll('srv');
+    if (srvIds.length) {
+      const items = srvIds.map((sid) => st().get('servicios', sid)).filter(Boolean).map((s) => ({ tipo: 'servicio', refId: s.id, nombre: s.nombre, precio: s.precio, q: 1, desc: 0, rubro: s.rubro }));
+      await st().put('cobros', { id: uid(), pacienteId: p.id, items, origen: 'Consulta', usuarioId: ui.user.id, estado: 'pendiente', creado: new Date().toISOString() });
+    }
+    t.estado = 'terminado'; t.fin = new Date().toISOString(); t.vetId = t.vetId || ui.user.id; delete t.borrador;
+    await st().put('turnos', t);
+    if (t.citaId) { const c = st().get('citas', t.citaId); if (c) { c.estado = 'Atendida'; await st().put('citas', c); } }
+    closeModal();
+    toast(srvIds.length ? 'Consulta guardada y enviada a caja para cobrar.' : 'Consulta guardada en el expediente.');
+    if (f.receta && canAccess('receta')) { ui.recetaPac = p.id; actions.go({ id: 'receta' }); } else refresh();
+  },
+  async nota(f, form) {
+    const imagenes = await resolverImagenes('nota'); ui.tmp.nota = [];
+    await st().put('historial', { id: uid(), pacienteId: form.dataset.id, fecha: f.fecha || hoy(), hora: ahoraHora(), tipo: f.tipo, nota: f.nota.trim(), usuarioId: ui.user.id, imagenes });
+    toast('Agregado al historial.'); refreshModal();
+  },
+  async vacuna(f, form) {
+    await st().put('vacunas', { id: uid(), pacienteId: form.dataset.id, vacuna: f.vacuna.trim(), fecha: f.fecha, proxima: f.proxima || '', lote: (f.lote || '').trim() });
+    await st().put('historial', { id: uid(), pacienteId: form.dataset.id, fecha: f.fecha, hora: ahoraHora(), tipo: 'Vacuna', nota: `${f.vacuna}${f.lote ? ' · lote ' + f.lote : ''}${f.proxima ? ' · próxima ' + fmtFecha(f.proxima) : ''}`, usuarioId: ui.user.id });
+    toast('Vacuna registrada.');
+    if (form.dataset.close) { closeModal(); refresh(); } else { refreshModal(); refresh(); }
+  },
+  async cita(f, form) {
+    const id = form.dataset.id;
+    const c = id ? st().get('citas', id) : { id: uid(), estado: 'Pendiente' };
+    Object.assign(c, { pacienteId: f.pacienteId, fecha: f.fecha, hora: f.hora, tipo: f.tipo, motivo: f.motivo.trim() });
+    await st().put('citas', c);
+    ui.agendaFecha = c.fecha; closeModal();
+    if (ui.screen !== 'agenda' && canAccess('agenda')) actions.go({ id: 'agenda' }); else refresh();
+    toast('Cita agendada. ¡Sin perder la huella!');
+  },
+  async receta(f) {
+    const folio = st().settings.folioReceta || 1;
+    const r = { id: uid(), folio, fecha: hoy(), pacienteId: f.pacienteId, usuarioId: ui.user.id, grupo: f.grupo, medicamento: f.medicamento.trim(), presentacion: f.presentacion.trim(), cantidad: f.cantidad.trim(), duracion: f.duracion.trim(), indicaciones: f.indicaciones.trim() };
+    await st().put('recetas', r);
+    await st().setSettings({ folioReceta: folio + 1 });
+    await st().put('historial', { id: uid(), pacienteId: f.pacienteId, fecha: hoy(), hora: ahoraHora(), tipo: 'Receta', nota: `Folio ${folio} · ${r.medicamento} · ${r.cantidad} · ${r.indicaciones}`, usuarioId: ui.user.id });
+    ui.recetaPac = '';
+    toast(`Receta folio ${folio} guardada.`);
+    refresh(); vistaPrevia(recetaHTML(r), { titulo: `Receta folio ${folio}`, archivo: `receta_${folio}` });
+  },
+  async waTicket(f, form) { const v = st().get('ventas', form.dataset.id); const l = ticketWA(v, f.tel); if (!l) return toast('Escribe un número válido.'); abrirEnlace(l); },
+  async cancelarVenta(f, form) {
+    const v = st().get('ventas', form.dataset.id);
+    for (const l of v.items) if (l.tipo === 'producto') { const p = st().get('productos', l.refId); if (p) { p.stock += l.q; await st().put('productos', p); } }
+    v.cancelada = { fecha: hoy(), motivo: f.motivo.trim(), usuarioId: ui.user.id };
+    await st().put('ventas', v); toast('Venta cancelada. El inventario se ajustó.'); closeModal(); refresh(); modalVenta(v.id);
+  },
+  async msgVacuna(f) { await st().setSettings({ msgVacuna: f.msg }); toast('Mensaje guardado.'); },
+  async campana(f) { await st().setSettings({ campana: f.msg }); toast('Campaña guardada.'); refresh(); },
+  async entrada(f, form) {
+    const p = st().get('productos', form.dataset.id); const q = Number(f.q);
+    p.stock += q; await st().put('productos', p);
+    if (Number(f.costo) > 0) await st().put('gastos', { id: uid(), fecha: hoy(), concepto: `Compra: ${q} × ${p.nombre}`, categoria: 'Proveedores', monto: Number(f.costo), usuarioId: ui.user.id });
+    toast(`Ahora hay ${p.stock} de ${p.nombre}.`); closeModal(); refresh();
+  },
+  async producto(f, form) {
+    const id = form.dataset.id;
+    const p = id ? st().get('productos', id) : { id: uid() };
+    Object.assign(p, { nombre: f.nombre.trim(), cat: f.cat, grupo: f.grupo, precio: Number(f.precio), costo: Number(f.costo || 0), stock: Number(f.stock), minimo: Number(f.minimo || 0), desc: Math.min(90, Number(f.desc || 0)), activo: !!f.activo });
+    p.foto = await resolverImagen('foto', p.foto);
+    await st().put('productos', p); sincronizarPrecios(p); toast('Producto guardado.'); closeModal(); refresh();
+  },
+  async servicio(f, form) {
+    const id = form.dataset.id;
+    const s = id ? st().get('servicios', id) : { id: uid() };
+    Object.assign(s, { nombre: f.nombre.trim(), precio: Number(f.precio), rubro: f.rubro, activo: !!f.activo });
+    await st().put('servicios', s); toast('Servicio guardado.'); closeModal(); refresh();
+  },
+  async fidelidad(f, form) {
+    const id = form.dataset.id;
+    const x = id ? st().get('fidelidad', id) : { id: uid(), activo: true };
+    Object.assign(x, { nombre: f.nombre.trim(), aplicaA: f.aplicaA, sellos: Number(f.sellos), premio: f.premio.trim() });
+    await st().put('fidelidad', x); toast('Tarjeta guardada.'); closeModal(); refresh();
+  },
+  async estetica(f) {
+    const s = st().get('servicios', f.servicioId);
+    await st().put('estetica', { id: uid(), pacienteId: f.pacienteId, servicioId: f.servicioId, precio: s.precio, etapa: 0, fecha: hoy(), notas: f.notas.trim(), cobrado: false, entregado: false });
+    closeModal(); if (ui.screen !== 'estetica') actions.go({ id: 'estetica' }); else refresh();
+    toast('¡Recibido! A la bañera.');
+  },
+  async internar(f) {
+    await st().put('internados', { id: uid(), pacienteId: f.pacienteId, jaulaId: f.jaulaId, motivo: f.motivo.trim(), ingreso: f.ingreso || hoy(), alta: '', tratamientos: [], aplicaciones: [], signos: [] });
+    await st().put('historial', { id: uid(), pacienteId: f.pacienteId, fecha: f.ingreso || hoy(), hora: ahoraHora(), tipo: 'Hospitalización', nota: 'Ingreso: ' + f.motivo.trim(), usuarioId: ui.user.id });
+    closeModal(); if (ui.screen !== 'hospital') actions.go({ id: 'hospital' }); else refresh();
+    toast('Paciente internado. Agrega su hoja de tratamiento.');
+  },
+  async trat(f, form) { const i = st().get('internados', form.dataset.id); i.tratamientos.push({ id: uid(), hora: f.hora, descripcion: f.descripcion.trim() }); await st().put('internados', i); refresh(); },
+  async signos(f, form) { const i = st().get('internados', form.dataset.id); i.signos.push({ fecha: hoy(), hora: ahoraHora(), temp: f.temp, fc: f.fc, fr: f.fr, nota: f.nota.trim() }); await st().put('internados', i); toast('Signos registrados.'); refresh(); },
+  async alta(f, form) {
+    const i = st().get('internados', form.dataset.id);
+    const dias = Math.max(1, diffDays(hoy(), i.ingreso) + 1);
+    i.alta = hoy(); i.notaAlta = (f.nota || '').trim(); await st().put('internados', i);
+    await st().put('historial', { id: uid(), pacienteId: i.pacienteId, fecha: hoy(), hora: ahoraHora(), tipo: 'Alta', nota: `Alta tras ${dias} día(s). ${f.nota || ''}`, usuarioId: ui.user.id });
+    if (f.cargo) {
+      const s = st().all('servicios').find((x) => x.rubro === 'Hospital') || { id: 's-hosp-dia', nombre: 'Hospitalización por día', precio: 600 };
+      await st().put('cobros', { id: uid(), pacienteId: i.pacienteId, items: [{ tipo: 'servicio', refId: s.id, nombre: s.nombre, precio: s.precio, q: dias, desc: 0, rubro: 'Hospital' }], origen: 'Hospitalización', usuarioId: ui.user.id, estado: 'pendiente', creado: new Date().toISOString() });
+    }
+    closeModal(); refresh();
+    toast(f.cargo ? 'Alta registrada. El cobro ya está en caja.' : '¡A casa, colita feliz!');
+    actions.informe({ id: i.id });
+  },
+  async gasto(f) { await st().put('gastos', { id: uid(), fecha: f.fecha, concepto: f.concepto.trim(), categoria: f.categoria, monto: Number(f.monto), usuarioId: ui.user.id }); ui.mes = f.fecha.slice(0, 7); closeModal(); toast('Gasto registrado.'); refresh(); },
+  async usuario(f, form) {
+    const id = form.dataset.id;
+    const u = id ? st().get('users', id) : { id: uid(), activo: true, adminAccess: false };
+    u.nombre = f.nombre.trim();
+    if (u.rol !== 'admin') { u.rol = f.rol || u.rol || 'vet'; u.activo = !!f.activo; if (esDueno()) u.adminAccess = !!f.adminAccess; }
+    u.cedula = (f.cedula || '').trim();
+    if (f.pin) { if (!/^\d{4,6}$/.test(f.pin)) return toast('El PIN debe tener de 4 a 6 números.'); u.pinHash = await pinHash(u.id, f.pin); u.cambiarPin = false; }
+    await st().put('users', u);
+    if (ui.user.id === u.id) ui.user = u;
+    toast('Usuario guardado.'); closeModal(); render();
+  },
+  async clinica(f) {
+    const logo = await resolverImagen('logo', st().settings.logo); ui.tmp = {};
+    await st().setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo, msgTicket: f.msgTicket, logo });
+    toast('Ajustes guardados.'); render();
+  },
+  async pin(f) {
+    const { pinCorrecto } = await import('./app.js');
+    if (f.actual !== undefined && !(await pinCorrecto(ui.user, f.actual))) return toast('El PIN actual no coincide.');
+    if (f.nuevo !== f.conf) return toast('Los PIN no coinciden.');
+    if (['1234', '1111', '2222', '0000'].includes(f.nuevo)) return toast('Elige un PIN menos obvio.');
+    const u = st().get('users', ui.user.id); u.pinHash = await pinHash(u.id, f.nuevo); u.cambiarPin = false; await st().put('users', u); ui.user = u;
+    if (ui.modal) ui.modal.locked = false; closeModal(); toast('PIN actualizado.');
+  }
+};
+
+export const changes = {
+  ventaCliente: (el) => { ui.ventaCliente = el.value; guardarCarrito(); },
+  agendaFecha: (el) => { if (el.value) { ui.agendaFecha = el.value; refresh(); } },
+  mes: (el) => { if (el.value) { ui.mes = el.value; refresh(); } },
+  ventasDesde: (el) => { if (el.value) { ui.ventasDesde = el.value; refresh(); } },
+  ventasHasta: (el) => { if (el.value) { ui.ventasHasta = el.value; refresh(); } },
+  descLinea: (el) => { const l = ui.cart[Number(el.dataset.i)]; if (l) { l.desc = Math.max(0, Math.min(100, Number(el.value) || 0)); guardarCarrito(); refreshPart('cart'); } },
+  descProd: async (el) => { const p = st().get('productos', el.dataset.id); p.desc = Math.max(0, Math.min(90, Number(el.value) || 0)); await st().put('productos', p); sincronizarPrecios(p); refresh(); },
+  temaColor: async (el) => { const t = { ...tema(), color: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
+  async pickImg(el) {
+    const key = el.dataset.key; const files = [...el.files]; el.value = '';
+    if (!files.length) return;
+    try {
+      const datos = [];
+      for (const f of files.slice(0, 8)) datos.push(await comprimirImagen(f));
+      if (key === 'comprobanteVenta') {
+        const v = st().get('ventas', ventaAbierta);
+        if (!v || !esDueno()) return;
+        const viejo = (v.pagoDet || {}).comprobante; v.pagoDet = v.pagoDet || {}; v.pagoDet.comprobante = await st().guardarImagen(datos[0]);
+        if (viejo) await st().borrarImagen(viejo).catch(() => {});
+        await st().put('ventas', v); toast('Comprobante guardado.'); modalVenta(v.id); return;
+      }
+      if (el.dataset.multi) ui.tmp[key] = [...(ui.tmp[key] || []), ...datos]; else ui.tmp[key] = datos[0];
+      const prev = document.getElementById('prev-' + key);
+      if (prev) prev.innerHTML = el.dataset.multi ? ui.tmp[key].map((d) => `<img src="${d}" alt="">`).join('') : `<img src="${datos[0]}" alt="Vista previa">`;
+    } catch (e) { toast(e.message, 'err'); }
+  },
+  restaurar: (el) => {
+    const file = el.files[0]; if (!file) return;
+    const rd = new FileReader();
+    rd.onload = () => confirmar('Se reemplazarán TODOS los datos actuales por los del respaldo.', async () => { try { await st().importar(rd.result); toast('Respaldo restaurado.'); const { logout } = await import('./app.js'); logout(); } catch (e) { toast(e.message, 'err'); } }, 'Restaurar');
+    rd.readAsText(file);
+    el.value = '';
+  }
+};
+
+// Campos del panel de cobro: se actualizan mientras se escribe
+export function inputCobro(el) {
+  if (!ui.cobro) return;
+  ui.cobro[el.dataset.cobro] = el.value;
+  if (el.dataset.cobro === 'recibido') { const p = document.getElementById('part-cambio'); if (p) p.innerHTML = cambioHTML(); }
+}

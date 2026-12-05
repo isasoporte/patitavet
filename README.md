@@ -21,10 +21,21 @@ Es una app web instalable (PWA): funciona en computadora, tablet y celular desde
 | Perfil | Ve |
 |---|---|
 | Dueño | Todo, siempre |
-| Veterinario(a) | Inicio, Pacientes, Agenda, Receta, Vacunas, Estética, Hospital |
-| Caja y recepción | Inicio, Venta, Pacientes, Agenda, Vacunas, Estética, Promociones |
+| Veterinario(a) | Inicio, Consultas, Pacientes, Agenda, Receta, Vacunas, Estética, Hospital |
+| Caja y recepción | Inicio, Consultas (sala de espera), Venta, Pacientes, Agenda, Vacunas, Estética, Promociones |
 
-Solo el Dueño puede dar acceso a **Administración** a otro usuario (Administración › Usuarios y permisos). Cada quien entra con su PIN (4 a 6 números, guardado cifrado con SHA-256).
+Solo el Dueño puede dar acceso a **Ventas** y **Administración** a otro usuario (Administración › Usuarios y permisos).
+
+## Novedades 1.1
+
+- **Recepción → consulta:** al registrar un paciente se puede mandar directo a la sala de espera; el veterinario lo atiende con los datos ya cargados (y puede corregirlos), registra exploración, diagnóstico, tratamiento y fotos, y manda los servicios a caja como "Por cobrar".
+- **Panel de cobro:** total, efectivo con cambio en vivo y billetes rápidos, tarjeta (últimos 4 y autorización), transferencia (referencia y foto del comprobante). Al terminar muestra pago, cambio y ticket, y lo envía por WhatsApp.
+- **Ventas (dueño):** hoy, ayer, 7 días, mes o rango de fechas; total, efectivo en caja, descuentos; detalle ampliado de cada venta, cambio de comprobante (solo dueño), cancelación con regreso de inventario y exportación CSV.
+- **Imágenes:** foto de pacientes y productos, fotos en el historial y la consulta, comprobantes y logo de la clínica (sale en tickets, recetas e informes).
+- **Vista previa** de tickets, recetas e informes dentro de la app, con Imprimir (o Guardar como PDF) y Descargar Word.
+- **Informe de hospitalización** por paciente (datos, estancia, tratamientos, aplicaciones, signos vitales).
+- **Filtro de pacientes** que aceptan promociones.
+- **Apariencia:** color, modo oscuro, tipo de letra, tamaño y 3 interfaces (menú lateral, menú superior, estilo app). Cada quien entra con su PIN (4 a 6 números, guardado cifrado con SHA-256).
 
 Demo: Dueño `1234` (pide cambiarlo al entrar), Dra. Ana `1111`, Carla `2222`. Los datos de ejemplo se borran en Administración › Ajustes y respaldo › "Borrar datos de ejemplo".
 
@@ -64,7 +75,7 @@ Cada `git push` publica la nueva versión automáticamente. Al cambiar archivos,
 ## Conectar Supabase (datos en la nube, varios equipos)
 
 1. Crea un proyecto en [supabase.com](https://supabase.com).
-2. **SQL Editor › New query**: pega el contenido de `supabase/schema.sql` y presiona **Run**.
+2. **SQL Editor › New query**: pega el contenido de `supabase/schema.sql` y presiona **Run** (crea también el almacén privado de imágenes).
 3. Da de alta la primera veterinaria:
    - **Authentication › Users › Add user**: correo y contraseña de la veterinaria (marca *Auto Confirm User*).
    - En SQL Editor: `select public.crear_clinica('Veterinaria Ejemplo', 'plus', 'correo@veterinaria.com');`
@@ -85,7 +96,7 @@ La llave *anon* puede ir en el código: la seguridad la ponen las políticas RLS
 
 ## Respaldo
 
-- **Modo local:** los datos viven en el navegador de ese equipo. Descarga respaldos seguido en Administración › Ajustes y respaldo (archivo .json). Borrar los datos del navegador borra la información.
+- **Modo local:** los datos viven en el navegador de ese equipo (las fotos en IndexedDB). Descarga respaldos seguido en Administración › Ajustes y respaldo (archivo .json, incluye fotos). Borrar los datos del navegador borra la información.
 - **Modo Supabase:** los respaldos los hace Supabase; el botón de respaldo .json también funciona.
 
 ## Pendientes para producción
@@ -99,7 +110,12 @@ La llave *anon* puede ir en el código: la seguridad la ponen las políticas RLS
 ```
 index.html              Entrada de la app
 css/app.css             Estilos
-js/app.js               Pantallas, permisos y lógica
+js/app.js               Arranque, estructura, inicio de sesión y eventos
+js/core.js              Estado, permisos, modales, vista previa y temas
+js/screens.js           Pantallas
+js/modals.js            Ventanas ampliadas (paciente, consulta, cobro, venta…)
+js/actions.js           Botones y formularios
+js/docs.js              Ticket, receta, informe y reportes
 js/store.js             Datos (modo local) y selección de modo
 js/supabase-adapter.js  Datos en Supabase (tiempo real y cola sin internet)
 js/seed.js              Datos de ejemplo
