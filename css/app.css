@@ -380,3 +380,10 @@ input[type=range]{width:100%;accent-color:var(--teal)}
 .faq details{border-bottom:1px solid var(--line);padding:10px 0}.faq summary{font-weight:800;cursor:pointer}.faq p{margin:8px 0 0;color:var(--muted);line-height:1.45}
 
 html[data-modo=oscuro] .aviso-h .btn{background:#fff}
+/* v1.2.1: celulares */
+#modal-body>h2:first-child,.modal>h2:first-child{padding-right:52px}
+.vac-row{flex-wrap:wrap}.vac-row>.grow{flex:1 1 180px;min-width:0}
+@media (max-width:560px){
+  .cita-main .grow{flex:1 1 150px;min-width:0}
+  .card .row:has(>.rowbtn){flex-wrap:wrap}.card .row>.rowbtn{flex:1 1 220px}
+}

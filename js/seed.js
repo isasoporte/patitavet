@@ -83,13 +83,35 @@ export async function semilla(db) {
   db.pacientes[0].telefono = '';
   db.pacientes[3].sellos = { 'f-banos': 9 };
   db.ventas = [
-    { id: uid(), fecha: mes + '01', hora: '11:20', usuarioId: 'u-carla', pacienteId: 'p-luna', pago: 'Tarjeta', pagoDet: { metodo: 'Tarjeta', recibido: 840, cambio: 0, referencia: '', ultimos: '' }, items: [{ tipo: 'producto', refId: 'pr-2', nombre: 'Croquetas gatito 1.5 kg', rubro: 'Productos', q: 2, precio: 245, desc: 0 }, { tipo: 'servicio', refId: 's-consulta', nombre: 'Consulta general', rubro: 'Consultas', q: 1, precio: 350, desc: 0 }], subtotal: 840, descuento: 0, total: 840 },
+    { id: uid(), fecha: mes + '01', hora: '11:20', usuarioId: 'u-carla', pacienteId: 'p-luna', pago: 'Terminal', pagoDet: { metodo: 'Terminal', recibido: 840, cambio: 0, referencia: '', ultimos: '5521', terminal: 'Terminal bancaria', tarjetaTipo: 'Débito', comision: 29.4 }, items: [{ tipo: 'producto', refId: 'pr-2', nombre: 'Croquetas gatito 1.5 kg', rubro: 'Productos', q: 2, precio: 245, desc: 0 }, { tipo: 'servicio', refId: 's-consulta', nombre: 'Consulta general', rubro: 'Consultas', q: 1, precio: 350, desc: 0 }], subtotal: 840, descuento: 0, total: 840 },
     { id: uid(), fecha: mes + '01', hora: '17:05', usuarioId: 'u-carla', pacienteId: 'p-rocky', pago: 'Efectivo', pagoDet: { metodo: 'Efectivo', recibido: 400, cambio: 80, referencia: '' }, items: [{ tipo: 'servicio', refId: 's-bano-gr', nombre: 'Baño talla grande', rubro: 'Estética', q: 1, precio: 320, desc: 0 }], subtotal: 320, descuento: 0, total: 320 }
   ];
+  // Historial de ejemplo: ventas de los últimos 30 días para que Ventas y Contabilidad se vean reales
+  let semillaR = 7; const rnd = () => (semillaR = (semillaR * 9301 + 49297) % 233280) / 233280;
+  const pool = [['producto', 'pr-1', 'Croquetas perro adulto 2 kg', 'Productos', 289], ['producto', 'pr-2', 'Croquetas gatito 1.5 kg', 'Productos', 245], ['producto', 'pr-3', 'Arena para gato 10 kg', 'Productos', 189], ['producto', 'pr-5', 'Collar con placa', 'Productos', 99], ['producto', 'pr-7', 'Desparasitante en tableta', 'Productos', 85],
+    ['servicio', 's-consulta', 'Consulta general', 'Consultas', 350], ['servicio', 's-consulta', 'Consulta general', 'Consultas', 350], ['servicio', 's-revision', 'Revisión de seguimiento', 'Consultas', 200], ['servicio', 's-desp', 'Desparasitación', 'Consultas', 150],
+    ['servicio', 's-bano-ch', 'Baño talla chica', 'Estética', 180], ['servicio', 's-bano-md', 'Baño talla mediana', 'Estética', 250], ['servicio', 's-corte', 'Corte de pelo', 'Estética', 200], ['servicio', 'v-rabia', 'Vacuna antirrábica', 'Vacunas', 250], ['servicio', 'v-sextuple', 'Vacuna séxtuple (perro)', 'Vacunas', 450]];
+  const pacsIds = db.pacientes.map((p) => p.id);
+  for (let d = 30; d >= 1; d--) {
+    const f = addDays(h, -d); if (f.slice(0, 8) === mes && f.slice(8) === '01') continue;
+    const n = 5 + Math.floor(rnd() * 6);
+    for (let k = 0; k < n; k++) {
+      const items = []; const m = 1 + Math.floor(rnd() * 3);
+      for (let j = 0; j < m; j++) { const [tipo, refId, nombre, rubro, precio] = pool[Math.floor(rnd() * pool.length)]; const ya = items.find((x) => x.refId === refId); if (ya) ya.q++; else items.push({ tipo, refId, nombre, rubro, q: 1, precio, desc: 0 }); }
+      const total = items.reduce((a, x) => a + x.q * x.precio, 0); const r = rnd();
+      const pago = r < 0.5 ? 'Efectivo' : r < 0.85 ? 'Terminal' : 'Transferencia';
+      const pagoDet = pago === 'Efectivo' ? { metodo: pago, recibido: Math.ceil(total / 100) * 100, cambio: Math.ceil(total / 100) * 100 - total, referencia: '', ultimos: '' } : pago === 'Terminal' ? { metodo: pago, recibido: total, cambio: 0, referencia: '', ultimos: String(1000 + Math.floor(rnd() * 8999)), terminal: 'Terminal bancaria', tarjetaTipo: rnd() < 0.6 ? 'Débito' : 'Crédito', comision: Math.round(total * 3.5) / 100 } : { metodo: pago, recibido: total, cambio: 0, referencia: 'SPEI ' + Math.floor(rnd() * 900000), ultimos: '' };
+      const hh = 9 + Math.floor(rnd() * 10), mm = Math.floor(rnd() * 60);
+      db.ventas.push({ id: uid(), fecha: f, hora: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, usuarioId: rnd() < 0.7 ? 'u-carla' : 'u-dueno', pacienteId: rnd() < 0.7 ? pacsIds[Math.floor(rnd() * pacsIds.length)] : '', pago, pagoDet, items, subtotal: total, descuento: 0, total });
+    }
+  }
   db.gastos = [
     { id: uid(), fecha: mes + '01', concepto: 'Renta del local', categoria: 'Renta', monto: 9000, usuarioId: 'u-dueno' },
     { id: uid(), fecha: mes + '01', concepto: 'Compra de alimento a proveedor', categoria: 'Proveedores', monto: 6200, usuarioId: 'u-dueno' }
   ];
+  const mesAnt = addDays(mes + '01', -1).slice(0, 8);
+  [['01', 'Renta del local', 'Renta', 9000], ['03', 'Compra de alimento a proveedor', 'Proveedores', 8400], ['10', 'Medicamentos y vacunas', 'Proveedores', 7900], ['15', 'Sueldos primera quincena', 'Sueldos', 12000], ['18', 'Luz y agua', 'Servicios', 2350], ['20', 'Material de estética', 'Proveedores', 1850], ['30', 'Sueldos segunda quincena', 'Sueldos', 12000]]
+    .forEach(([d, concepto, categoria, monto]) => { db.gastos.push({ id: uid(), fecha: mesAnt + d, concepto, categoria, monto, usuarioId: 'u-dueno' }); });
   db.turnos = [{ id: uid(), pacienteId: 'p-luna', tipo: 'Seguimiento', motivo: 'Revisión de oído (seguimiento)', vetId: '', estado: 'espera', llegada: new Date(Date.now() - 12 * 60000).toISOString(), fecha: h, creadoPor: 'u-carla' }];
   db.cobros = [];
   db.settings.clinica = 'Veterinaria Demo';

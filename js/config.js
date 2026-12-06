@@ -9,5 +9,5 @@ export const CONFIG = {
   SUPABASE_URL: '',
   SUPABASE_ANON_KEY: '',
   APP_NOMBRE: 'PatitaVet',
-  VERSION: '1.2.0'
+  VERSION: '1.2.1'
 };

@@ -258,7 +258,7 @@ export async function finalizarVenta() {
   if (c.metodo === 'Transferencia' && ui.tmp.comprobante && ui.tmp.comprobante !== '__quitar__') comprobante = await st().guardarImagen(ui.tmp.comprobante);
   const v = {
     id: uid(), fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id, pacienteId: ui.ventaCliente || '', pago: c.metodo,
-    pagoDet: { metodo: c.metodo, recibido, cambio: c.metodo === 'Efectivo' ? Math.max(0, recibido - total) : 0, referencia: (c.referencia || '').trim(), ultimos: (c.ultimos || '').trim(), comprobante },
+    pagoDet: { metodo: c.metodo, recibido, cambio: c.metodo === 'Efectivo' ? Math.max(0, recibido - total) : 0, referencia: c.metodo === 'Efectivo' ? '' : (c.referencia || '').trim(), ultimos: c.metodo === 'Terminal' ? (c.ultimos || '').trim() : '', comprobante },
     items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat, vacuna, proxima, agendada }) => ({ tipo, refId, nombre, rubro, q, precio, desc, cat: cat || '', ...(vacuna ? { vacuna: true, proxima: proxima || '', agendada: !!agendada } : {}) })),
     subtotal, descuento: subtotal - total, total, folioReceta: (c.folio || '').trim(), premios: []
   };
