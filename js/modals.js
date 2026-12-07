@@ -2,7 +2,8 @@
 import { esc, money, hoy, addDays, diffDays, fmtFecha, waLink, patita, icon } from './util.js';
 import {
   st, ui, hasEst, esDueno, isAdmin, esVet, canAccess, pac, pacTxt, userBy, byHora, lineTotal, precioFinal, CATS, jaulaNombre, ROLES,
-  img, avatar, avatarPac, chip, toggleBtn, pacOptions, field, pickImg, openModal, telInput, METODOS, metodoNombre, terminales, serviciosVisibles
+  img, avatar, avatarPac, chip, toggleBtn, pacOptions, field, pickImg, openModal, telInput, METODOS, metodoNombre, terminales, serviciosVisibles,
+  totalCobro, descEfectivo, rubros, enHorario
 } from './core.js';
 import { ticketWA } from './docs.js';
 
@@ -79,7 +80,9 @@ export function modalTurno(pacId, tipo = 'Consulta', motivo = '') {
 export function modalConsulta(turnoId) {
   const t = st().get('turnos', turnoId); const p = pac(t.pacienteId);
   const c = t.borrador || {};
-  const base = st().all('servicios').find((x) => x.id === (t.tipo === 'Seguimiento' ? 's-revision' : 's-consulta') && x.activo !== false) || st().all('servicios').find((x) => x.rubro === 'Consultas' && x.activo !== false);
+  const activos = st().all('servicios').filter((x) => x.activo !== false);
+  const base = (t.tipo === 'Seguimiento' && activos.find((x) => x.id === 's-revision')) || (t.tipo === 'Urgencia' && activos.find((x) => x.rubro === 'Consultas' && /urgenc/i.test(x.nombre)))
+    || activos.find((x) => x.rubro === 'Consultas' && enHorario(x)) || activos.find((x) => x.id === 's-consulta') || activos.find((x) => x.rubro === 'Consultas');
   ui.cons = { turnoId, panel: '', q: '', lineas: c.lineas ? c.lineas.map((l) => ({ ...l })) : base ? [lineaDe('servicio', base)] : [] };
   const seg = p.seguimiento || {};
   openModal(() => `<div class="m-head">${avatarPac(p, 'xl teal')}<div><h2>Consulta · ${esc(p.mascota)}</h2><p class="muted"><span class="badge ${t.tipo === 'Seguimiento' ? 'teal' : 'warm'}">${esc(t.tipo || 'Consulta')}</span> Llegó ${new Date(t.llegada).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · registró ${esc((userBy(t.creadoPor) || {}).nombre || 'recepción')}</p></div></div>
@@ -111,8 +114,8 @@ export function modalConsulta(turnoId) {
 export function lineaDe(tipo, x) {
   const l = tipo === 'producto'
     ? { key: 'p-' + x.id, tipo, refId: x.id, nombre: x.nombre, precio: precioFinal(x), q: 1, desc: 0, rubro: 'Productos', cat: x.cat, grupo: x.grupo || '' }
-    : { key: 's-' + x.id, tipo, refId: x.id, nombre: x.nombre, precio: x.precio, q: 1, desc: 0, rubro: x.rubro };
-  if (tipo === 'servicio' && x.rubro === 'Vacunas') { l.vacuna = true; l.proxima = addDays(hoy(), /parvo|cachorro/i.test(x.nombre) ? 21 : 365); l.agendar = true; }
+    : { key: 's-' + x.id, tipo, refId: x.id, nombre: x.nombre, precio: x.precio, q: 1, desc: 0, rubro: x.rubro, ...(x.variable ? { variable: true } : {}), ...(x.porKg ? { porKg: Number(x.porKg), kg: '' } : {}) };
+  if (tipo === 'servicio' && x.rubro === 'Vacunas') { l.vacuna = true; l.proxima = addDays(hoy(), /parvo|cachorro|puppy/i.test(x.nombre) ? 21 : 365); l.agendar = true; }
   return l;
 }
 export function cargosHTML() {
@@ -125,7 +128,8 @@ export function cargosHTML() {
     <div class="row wrap"><button type="button" class="btn ${c.panel === 'vac' ? '' : 'ghost'}" data-action="consPanel" data-p="vac" aria-expanded="${c.panel === 'vac'}">${patita(c.panel === 'vac' ? '#FFFFFF' : '#0F766E', c.panel === 'vac' ? '#0F766E' : '#FFFFFF', 22)} Vacunación</button><button type="button" class="btn ${c.panel === 'mas' ? '' : 'ghost'}" data-action="consPanel" data-p="mas" aria-expanded="${c.panel === 'mas'}">${icon.plus} Agregar servicio o producto</button></div>
     ${c.panel === 'vac' ? `<div class="sub-panel zoom-sm">${vacunas.length ? vacunas.map((v) => `<div class="row"><span class="grow"><strong>${esc(v.nombre)}</strong></span><b class="teal-t">${money(v.precio)}</b><button type="button" class="btn sm ${tiene('servicio', v.id) ? 'warm' : ''}" data-action="consToggle" data-tipo="servicio" data-id="${v.id}">${tiene('servicio', v.id) ? 'Quitar' : 'Aplicar'}</button></div>`).join('') : '<p class="hint">No hay vacunas en el catálogo. Agrégalas en Venta › Servicios y precios con el rubro “Vacunas”.</p>'}</div>` : ''}
     ${c.panel === 'mas' ? `<div class="sub-panel zoom-sm"><label class="search">${icon.search}<input type="search" data-cons-q placeholder="Busca servicio o producto" value="${esc(c.q)}" aria-label="Buscar servicio o producto"></label><div id="part-consmas">${consMasHTML()}</div></div>` : ''}
-    ${c.lineas.length ? `<div class="stack sm">${c.lineas.map((l, i) => `<div class="cons-linea"><div class="row"><span class="grow"><strong>${esc(l.nombre)}</strong><small class="muted block">${l.vacuna ? 'Vacuna' : l.tipo === 'producto' ? 'Producto' : 'Servicio'} · ${money(l.precio)}</small></span><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="-1" aria-label="Quitar uno">−</button><b class="qty">${l.q}</b><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="1" aria-label="Agregar uno">+</button></div>
+    ${c.lineas.length ? `<div class="stack sm">${c.lineas.map((l, i) => `<div class="cons-linea"><div class="row"><span class="grow"><strong>${esc(l.nombre)}</strong><small class="muted block">${l.vacuna ? 'Vacuna' : l.tipo === 'producto' ? 'Producto' : 'Servicio'} · ${money(l.precio)}</small></span><button type="button" class="link sm" data-action="editarPrecioLinea" data-k="${'cons:' + i}">Precio</button><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="-1" aria-label="Quitar uno">−</button><b class="qty">${l.q}</b><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="1" aria-label="Agregar uno">+</button></div>
+      ${lineaPrecioHTML(l, 'cons:' + i)}
       ${l.vacuna ? `<div class="row wrap"><label class="field"><span>Próxima aplicación</span><input class="input w-auto" type="date" value="${esc(l.proxima || '')}" data-cons-prox="${i}"></label><label class="check"><input type="checkbox" ${l.agendar ? 'checked' : ''} data-cons-agendar="${i}"><span>Agendar cita</span></label></div>` : ''}</div>`).join('')}
       <div class="sum total"><span>Total a cobrar en caja</span><b>${money(total)}</b></div></div>` : '<p class="hint">Sin cargos: no se mandará nada a caja.</p>'}`;
 }
@@ -174,10 +178,14 @@ export function modalProductoForm(id) {
 }
 export function modalServicioForm(id) {
   const s = id ? st().get('servicios', id) : { nombre: '', precio: '', rubro: 'Consultas', activo: true };
-  const rubros = ['Consultas'].concat(['estetica', 'plus'].includes(st().settings.edicion) ? ['Estética'] : [], ['hospital', 'plus'].includes(st().settings.edicion) ? ['Hospital'] : []);
+  const lista = rubros().filter((r) => (r !== 'Estética' || ['estetica', 'plus'].includes(st().settings.edicion)) && (r !== 'Hospital' || ['hospital', 'plus'].includes(st().settings.edicion)));
   openModal(() => `<h2>${id ? 'Editar servicio' : 'Nuevo servicio'}</h2><form data-form="servicio" data-id="${id || ''}" class="stack">
     ${field('Nombre', `<input class="input" name="nombre" required value="${esc(s.nombre)}">`)}
-    <div class="grid g2">${field('Precio', `<input class="input" type="number" step="0.01" min="0" name="precio" required value="${s.precio}">`)}${field('Rubro', `<select class="input" name="rubro">${rubros.map((r) => `<option ${s.rubro === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`)}</div>
+    <div class="grid g2">${field('Precio', `<input class="input" type="number" step="0.01" min="0" name="precio" required value="${s.precio}">`)}${field('Categoría', `<input class="input" name="rubro" list="lista-rubros" required value="${esc(s.rubro || '')}" placeholder="Ej. Consultas"><datalist id="lista-rubros">${lista.map((r) => `<option value="${esc(r)}">`).join('')}</datalist>`)}</div>
+    <label class="check"><input type="checkbox" name="variable" ${s.variable ? 'checked' : ''}><span><b>Precio variable</b>: se escribe el precio al cobrar (curaciones, cirugías…)</span></label>
+    ${field('Precio por kilo de peso (opcional)', `<input class="input" type="number" step="0.01" min="0" name="porKg" value="${s.porKg || ''}" placeholder="Ej. 50: al cobrar se pide el peso y se multiplica">`)}
+    <div class="grid g2">${field('Horario: desde (opcional)', `<input class="input" type="time" name="horaDesde" value="${esc(s.horaDesde || '')}">`)}${field('Hasta', `<input class="input" type="time" name="horaHasta" value="${esc(s.horaHasta || '')}">`)}</div>
+    <p class="hint">Si es una consulta con horario, la app la elige sola al atender según la hora.</p>
     <label class="check"><input type="checkbox" name="activo" ${s.activo !== false ? 'checked' : ''}><span>Servicio activo</span></label>
     <div class="row end"><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Guardar</button></div></form>`);
 }
@@ -220,19 +228,22 @@ export function modalCobro() {
   const conReceta = ui.cart.some((l) => l.grupo === 'I' || l.grupo === 'II');
   openModal(() => {
     const c = ui.cobro;
-    const sugeridos = [...new Set([total, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100, 200, 500, 1000].filter((v) => v >= total))].sort((a, b) => a - b).slice(0, 5);
+    const te = totalCobro(total, 'Efectivo');
+    const sugeridos = [...new Set([te, Math.ceil(te / 50) * 50, Math.ceil(te / 100) * 100, 200, 500, 1000].filter((v) => v >= te))].sort((a, b) => a - b).slice(0, 5);
+    const totalPago = totalCobro(total, c.metodo);
     return `<h2>Cobrar</h2>
-      <div class="pay-total"><span>Total a cobrar</span><b>${money(total)}</b></div>
+      <div class="pay-total"><span>Total a cobrar</span><b>${money(totalPago)}</b></div>
+      ${totalPago < total ? `<p class="hint ok-t">Pago en efectivo: ${descEfectivo()}% de descuento (−${money(total - totalPago)}). Precio normal ${money(total)}.</p>` : descEfectivo() && c.metodo !== 'Efectivo' ? `<p class="hint">En efectivo pagaría ${money(totalCobro(total, 'Efectivo'))} (${descEfectivo()}% de descuento).</p>` : ''}
       <div class="chips g3c">${METODOS.map((m) => chip(metodoNombre(m), 'cobroMetodo', { m }, c.metodo === m)).join('')}</div>
       ${c.metodo === 'Efectivo' ? `
-        ${field('¿Con cuánto paga?', `<input class="input big" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.recibido)}" data-cobro="recibido" placeholder="${total.toFixed(2)}">`)}
-        <div class="quickcash">${sugeridos.map((v) => `<button class="chip" data-action="cobroRapido" data-v="${v}">${v === total ? 'Exacto' : money(v)}</button>`).join('')}</div>
+        ${field('¿Con cuánto paga?', `<input class="input big" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.recibido)}" data-cobro="recibido" placeholder="${te.toFixed(2)}">`)}
+        <div class="quickcash">${sugeridos.map((v) => `<button class="chip" data-action="cobroRapido" data-v="${v}">${v === te ? 'Exacto' : money(v)}</button>`).join('')}</div>
         <div id="part-cambio">${cambioHTML()}</div>` : ''}
       ${c.metodo === 'Terminal' ? (() => { const ts = terminales(); const term = ts.find((x) => x.id === c.terminal) || ts[0]; return `
         ${ts.length > 1 ? `<div class="chips">${ts.map((x) => chip(x.nombre, 'cobroTerminal', { id: x.id }, term.id === x.id)).join('')}</div>` : `<p class="muted">${esc(term.nombre)}</p>`}
         <div class="chips">${['Débito', 'Crédito'].map((x) => chip(x, 'cobroTarjeta', { v: x }, c.tarjetaTipo === x)).join('')}</div>
         <div class="grid g2">${field('Últimos 4 dígitos', `<input class="input" inputmode="numeric" maxlength="4" value="${esc(c.ultimos)}" data-cobro="ultimos" data-solo-num="4">`)}${field('Número de autorización', `<input class="input" value="${esc(c.referencia)}" data-cobro="referencia">`)}</div>
-        <p class="hint">Cobra ${money(total)} en la terminal. Comisión aproximada: ${money(total * (Number(term.comision) || 0) / 100)} (${term.comision}%).</p>`; })() : ''}
+        <p class="hint">Cobra ${money(totalPago)} en la terminal. Comisión aproximada: ${money(total * (Number(term.comision) || 0) / 100)} (${term.comision}%).</p>`; })() : ''}
       ${c.metodo === 'Transferencia' ? `${field('Referencia o clave de rastreo', `<input class="input" value="${esc(c.referencia)}" data-cobro="referencia">`)}
         ${field('Comprobante de la transferencia', pickImg('comprobante', 'Foto del comprobante'))}
         <p class="hint">El comprobante queda guardado en la venta. Después solo el dueño lo puede cambiar.</p>` : ''}
@@ -241,7 +252,7 @@ export function modalCobro() {
   });
 }
 export function cambioHTML() {
-  const total = totalCanasta(); const r = Number(ui.cobro.recibido);
+  const total = totalCobro(totalCanasta(), 'Efectivo'); const r = Number(ui.cobro.recibido);
   if (!ui.cobro.recibido) return `<div class="cambio"><span>Cambio</span><b>${money(0)}</b></div>`;
   return r >= total ? `<div class="cambio"><span>Cambio a entregar</span><b>${money(r - total)}</b></div>` : `<div class="cambio falta"><span>Faltan</span><b>${money(total - r)}</b></div>`;
 }
@@ -299,4 +310,12 @@ export function modalVenta(id) {
 export function modalPerfil() {
   openModal(() => `<div class="m-head">${avatar((ui.user.nombre || '?')[0], 'xl')}<div><h2>${esc(ui.user.nombre)}</h2><p class="muted">${esc(ROLES[ui.user.rol])}${isAdmin() ? ' · acceso administrativo' : ''}</p></div></div>
     <div class="stack"><button class="btn ghost" data-action="cambiarPin">Cambiar mi PIN</button><button class="btn ghost" data-action="go" data-id="ajustes">Ajustes y ayuda</button><button class="btn" data-action="logout">${icon.logout} Cambiar de usuario / salir</button></div>`);
+}
+
+// Precio editable de una línea (canasta o consulta): precio libre o por kilo
+export function lineaPrecioHTML(l, k) {
+  const abierto = l.variable || l.porKg || ui.editPrecio === k;
+  if (!abierto) return '';
+  return `<div class="row wrap linea-precio">${l.porKg ? `<label class="field"><span>Peso (kg) × ${money(l.porKg)}</span><input class="input w-auto" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(l.kg || '')}" data-linea-kg="${k}" placeholder="kg"></label>` : ''}
+    <label class="field"><span>${l.variable ? 'Precio (variable)' : 'Precio'}</span><input class="input w-auto" type="number" step="0.01" min="0" inputmode="decimal" value="${l.precio}" data-linea-precio="${k}"></label></div>`;
 }

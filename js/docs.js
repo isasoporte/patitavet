@@ -14,10 +14,10 @@ export function ticketHTML(v) {
     <div class="c">${s.logo ? img(s.logo, 'Logo', 'logo') + '<br>' : ''}<b>${esc(s.clinica)}</b><br>${esc(s.direccion || '')}${s.telefono ? '<br>Tel. ' + esc(s.telefono) : ''}</div><hr>
     Ticket <b>${v.id.slice(0, 8).toUpperCase()}</b><br>${fmtFecha(v.fecha)} ${esc(v.hora)}<br>Atendió: ${esc(u ? u.nombre : '')}${p ? '<br>Cliente: ' + esc(pacTxt(p)) : ''}<hr>
     <table>${v.items.map((l) => `<tr><td>${l.q} × ${esc(l.nombre)}${l.desc ? ` (−${l.desc}%)` : ''}</td><td class="r">${money(lineTotal(l))}</td></tr>`).join('')}</table><hr>
-    <table><tr><td>Subtotal</td><td class="r">${money(v.subtotal)}</td></tr>${v.descuento ? `<tr><td>Descuentos</td><td class="r">−${money(v.descuento)}</td></tr>` : ''}<tr><td><b>TOTAL</b></td><td class="r"><b>${money(v.total)}</b></td></tr>
+    <table><tr><td>Subtotal</td><td class="r">${money(v.subtotal)}</td></tr>${v.descuento ? `<tr><td>Descuentos${v.descEfectivo ? ` (incl. ${v.descEfectivoPct}% pago en efectivo)` : ''}</td><td class="r">−${money(v.descuento)}</td></tr>` : ''}<tr><td><b>TOTAL</b></td><td class="r"><b>${money(v.total)}</b></td></tr>
     <tr><td>Pago: ${esc(metodoNombre(v.pago))}</td><td class="r">${d.recibido ? money(d.recibido) : ''}</td></tr>${d.terminal ? `<tr><td colspan="2">${esc(d.terminal)}${d.tarjetaTipo ? ' · ' + esc(d.tarjetaTipo) : ''}</td></tr>` : ''}${v.pago === 'Efectivo' && d.recibido ? `<tr><td>Cambio</td><td class="r">${money(d.cambio || 0)}</td></tr>` : ''}${d.referencia ? `<tr><td colspan="2">Ref.: ${esc(d.referencia)}</td></tr>` : ''}${d.ultimos ? `<tr><td colspan="2">Tarjeta ****${esc(d.ultimos)}</td></tr>` : ''}</table>
     ${v.folioReceta ? `Receta folio ${esc(v.folioReceta)}<br>` : ''}${(v.premios || []).map((x) => `<b>${esc(x)}</b><br>`).join('')}
-    ${v.cancelada ? '<hr><b>VENTA CANCELADA</b><br>' : ''}<hr><div class="c">IVA incluido · ¡Gracias por cuidar a tu peludito!</div></div>`;
+    ${v.cancelada ? '<hr><b>VENTA CANCELADA</b><br>' : ''}<hr><div class="c">IVA incluido · ¡Gracias por cuidar a tu peludito!${horarioTexto() ? '<br>' + esc(horarioTexto()) : ''}</div></div>`;
 }
 export function ticketTexto(v) {
   const p = pac(v.pacienteId); const s = st().settings; const d = v.pagoDet || {};
@@ -29,15 +29,42 @@ export function ticketTexto(v) {
 export const ticketWA = (v, tel) => waLink(tel, ticketTexto(v));
 
 // ───────── Receta ─────────
+// Horario en texto corto: "Lun a Sáb 09:00–18:00 · Dom 09:00–17:00"
+export function horarioTexto() {
+  const h = st().settings.horario || []; if (!h.length) return '';
+  const ab = (d) => d.slice(0, 3);
+  const grupos = [];
+  h.forEach(([dia, a, c, cerrado]) => { const k = cerrado ? 'Cerrado' : `${a}–${c}`; const g = grupos[grupos.length - 1]; if (g && g.k === k) g.fin = dia; else grupos.push({ k, ini: dia, fin: dia }); });
+  return grupos.map((g) => `${ab(g.ini)}${g.fin !== g.ini ? ' a ' + ab(g.fin) : ''} ${g.k}`).join(' · ');
+}
+const PATA = (c, o = 1) => `<svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true"><g fill="${c}" opacity="${o}"><ellipse cx="50" cy="66" rx="26" ry="21"/><ellipse cx="21" cy="40" rx="10" ry="13"/><ellipse cx="39" cy="24" rx="10" ry="13"/><ellipse cx="61" cy="24" rx="10" ry="13"/><ellipse cx="79" cy="40" rx="10" ry="13"/></g></svg>`;
+// Hoja de receta con la imagen de la clínica: encabezado con logo, MVZ, cédula y "Veterinaria …"
+function hojaReceta({ titulo, folio = '', fecha = '', copia = '', mvz = '', cedula = '', paciente = null, cuerpo = '', grupo = '' }) {
+  const s = st().settings; const c = (s.tema && s.tema.color) || '#0F766E';
+  const lin = (et, val = '') => `<div class="rxv-campo"><span>${et}</span><b>${val || '&nbsp;'}</b></div>`;
+  return `<div class="rxv" style="--rx:${c}">
+    <div class="rxv-marca">${PATA(c, 0.06)}</div>
+    <div class="rxv-head"><div class="rxv-logo">${s.logo ? img(s.logo, 'Logo', 'logo') : `<span class="rxv-pata">${PATA('#FFFFFF')}</span>`}</div>
+      <div class="rxv-tit"><div class="rxv-clinica">${esc(s.clinica)}</div><div class="rxv-mvz">${esc(mvz) || '&nbsp;'}</div><div class="rxv-ced">${cedula ? 'Cédula profesional ' + esc(cedula) : 'Cédula profesional ______________'}</div></div>
+      <div class="rxv-folio"><b>${esc(titulo)}</b>${folio ? `<br>Folio <b>${esc(String(folio))}</b>` : '<br>Folio ________'}${copia ? `<br><b>${esc(copia)}</b>` : ''}</div></div>
+    <div class="rxv-datos">${lin('Fecha', fecha)}${lin('Paciente', paciente ? esc(paciente.mascota) : '')}${lin('Especie / raza', paciente ? esc(paciente.especie || '') + (paciente.raza ? ' · ' + esc(paciente.raza) : '') : '')}${lin('Edad', paciente ? esc(paciente.edad || '') : '')}${lin('Peso', paciente && paciente.peso ? esc(paciente.peso) + ' kg' : '')}${lin('Propietario', paciente ? esc(paciente.dueno || '') : '')}</div>
+    <div class="rxv-cuerpo"><div class="rxv-rx">Rx</div>${cuerpo || '<div class="rxv-lineas">' + '<i></i>'.repeat(9) + '</div>'}</div>
+    <div class="rxv-pie"><div class="rxv-firma">__________________________<br>Firma del MVZ</div><div class="rxv-info">${grupo ? `Grupo ${esc(grupo)} · NOM-064-ZOO-2000<br>` : ''}${esc(s.direccion || '')}${s.telefono ? (s.direccion ? ' · ' : '') + 'Tel. ' + esc(s.telefono) : ''}${horarioTexto() ? '<br>' + esc(horarioTexto()) : ''}</div></div>
+  </div>`;
+}
 export function recetaHTML(r) {
-  const p = pac(r.pacienteId); const u = userBy(r.usuarioId) || {};
-  const tit = r.grupo === 'I' ? 'Receta médica cuantificada' : 'Receta médica';
-  const hoja = (copia) => `<div class="rx">${encabezado(tit, `Folio ${r.folio} · ${fmtFecha(r.fecha)}${copia ? '<br><b>' + copia + '</b>' : ''}`)}
-    <p>MVZ: <b>${esc(u.nombre || '')}</b> · Cédula profesional: <b>${esc(u.cedula || '________')}</b></p>
-    <p>Paciente: <b>${esc(p ? p.mascota : '')}</b> · ${esc(p ? p.especie : '')}${p && p.raza ? ' · ' + esc(p.raza) : ''}${p && p.edad ? ' · ' + esc(p.edad) : ''}${p && p.peso ? ' · ' + esc(p.peso) + ' kg' : ''}<br>Propietario: ${esc(p ? p.dueno : '')}</p>
-    <div class="cuerpo"><p><b>Rx</b> ${esc(r.medicamento)}${r.presentacion ? ' · ' + esc(r.presentacion) : ''}</p><p>Cantidad: <b>${esc(r.cantidad)}</b>${r.duracion ? ' · Duración: ' + esc(r.duracion) : ''}</p><p>Indicaciones: ${esc(r.indicaciones)}</p></div>
-    <table class="plano"><tr><td>Grupo ${r.grupo} · NOM-064-ZOO-2000</td><td class="r"><br>______________________<br>Firma del MVZ</td></tr></table></div>`;
+  const p = pac(r.pacienteId); const u = userBy(r.usuarioId) || {}; const s = st().settings;
+  const mvz = u.cedula ? u.nombre : (s.mvz || u.nombre || ''); const ced = u.cedula || s.cedulaMvz || '';
+  const tit = r.grupo === 'I' ? 'Receta cuantificada' : 'Receta médica';
+  const cuerpo = `<p class="rxv-med"><b>${esc(r.medicamento)}</b>${r.presentacion ? ' · ' + esc(r.presentacion) : ''}</p><p>Cantidad: <b>${esc(r.cantidad)}</b>${r.duracion ? ' · Duración: <b>' + esc(r.duracion) + '</b>' : ''}</p><p>Indicaciones: ${esc(r.indicaciones)}</p>`;
+  const hoja = (copia) => hojaReceta({ titulo: tit, folio: r.folio, fecha: fmtFecha(r.fecha), copia, mvz, cedula: ced, paciente: p, cuerpo, grupo: r.grupo });
   return `<div class="doc">${r.grupo === 'I' ? hoja('ORIGINAL') + '<div class="salto"></div>' + hoja('COPIA') : hoja('')}</div>`;
+}
+// Recetario en blanco para imprimir y llenar a mano (2 por hoja carta, con línea de corte)
+export function recetarioBlancoHTML() {
+  const s = st().settings;
+  const h = () => hojaReceta({ titulo: 'Receta médica', mvz: s.mvz || '', cedula: s.cedulaMvz || '' });
+  return `<div class="doc recetario">${h()}<div class="corte">✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -</div>${h()}</div>`;
 }
 
 // ───────── Informe de hospitalización ─────────

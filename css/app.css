@@ -387,3 +387,10 @@ html[data-modo=oscuro] .aviso-h .btn{background:#fff}
   .cita-main .grow{flex:1 1 150px;min-width:0}
   .card .row:has(>.rowbtn){flex-wrap:wrap}.card .row>.rowbtn{flex:1 1 220px}
 }
+/* v1.3: categorías, precio por línea, horario */
+.grupo-h{margin:14px 0 6px;font-size:.95rem;color:var(--teal,#0F766E);border-bottom:2px solid var(--line,#E5E7EB);padding-bottom:4px}
+.grupo-h:first-child{margin-top:0}
+tr.grupo th{background:var(--teal-l,#E6F4F1);text-align:left;font-size:.9rem}
+.linea-precio{gap:8px;margin-top:6px}.linea-precio .field{margin:0}.linea-precio input{max-width:120px}
+.horario .row{gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed var(--line,#E5E7EB)}.horario .dia{min-width:92px}
+.horario input[type=time]{max-width:130px}

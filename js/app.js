@@ -4,7 +4,7 @@ import { crearStore } from './store.js';
 import { CONFIG } from './config.js';
 import { S, st, ui, hooks, EDICIONES, ROLES, SCREENS, ed, isAdmin, esDueno, canAccess, visibles, turnosHoy, cobrosPendientes, avatar, img, toast, closeModal, openModal, refreshModal, aplicarTema, interfazActual } from './core.js';
 import { SCREEN_RENDER, PARTS } from './screens.js';
-import { actions, forms, changes, inputCobro, guardarCarrito } from './actions.js';
+import { actions, forms, changes, inputCobro, guardarCarrito, cambiarLinea } from './actions.js';
 import { modalCambiarPin } from './modals.js';
 import { partRecep, navPrincipal, revisarSala, iniciarTour, tourPendiente, aplicarFondo, migrar } from './extras.js';
 import { pintarConsMas } from './actions.js';
@@ -190,6 +190,8 @@ function bindEvents() {
     refreshPart(el.dataset.filter);
   });
   document.addEventListener('change', async (e) => {
+    if (e.target.matches('[data-linea-precio],[data-linea-kg]')) return cambiarLinea(e.target);
+    if (e.target.matches('[data-horario]')) return changes.horario(e.target);
     if (e.target.matches('[data-cons-prox]')) return changes.consProx(e.target);
     if (e.target.matches('[data-cons-agendar]')) return changes.consAgendar(e.target);
     const el = e.target.closest('[data-change]');

@@ -5,8 +5,9 @@ import {
   st, ui, EDICIONES, ROLES, SCREENS, ed, hasEst, hasHosp, esDueno, isAdmin, esVet, canAccess, pac, pacTxt, userBy, fill, byHora, lineTotal, precioFinal,
   serviciosVisibles, CATS, ETAPAS, jaulaNombre, internadosActivos, turnosHoy, cobrosPendientes, ventasValidas, vacunasPendientes, estadoVac, proximaDosis, minutosDesde,
   img, avatar, avatarPac, chip, empty, toggleBtn, pacOptions, field, btnNuevoPaciente, pickImg, tema, PALETAS, FUENTES, TAMANOS, INTERFACES, interfazActual,
-  METODOS, metodoNombre, terminales, telInput
+  METODOS, metodoNombre, terminales, telInput, rubros, enHorario, descEfectivo
 } from './core.js';
+import { lineaPrecioHTML } from './modals.js';
 import { FAQ, fondoUrlActual } from './extras.js';
 import { datosMes, datosRango } from './docs.js';
 import { SETTINGS_BASE } from './store.js';
@@ -79,8 +80,8 @@ export const SCREEN_RENDER = {
         </tbody></table></div></div>`;
     } else {
       body = `<div class="card"><div class="card-h"><h3>Servicios y precios</h3>${isAdmin() ? '<button class="btn" data-action="editarServicio">+ Nuevo servicio</button>' : ''}</div>
-        <div class="table-wrap"><table><thead><tr><th>Servicio</th><th>Rubro</th><th>Precio</th><th></th></tr></thead><tbody>
-        ${serviciosVisibles().map((s) => `<tr><td><strong>${esc(s.nombre)}</strong></td><td>${esc(s.rubro)}</td><td>${money(s.precio)}</td><td class="actions">${isAdmin() ? `<button class="btn sm ghost" data-action="editarServicio" data-id="${s.id}">Editar</button>` : ''}</td></tr>`).join('')}
+        <div class="table-wrap"><table><thead><tr><th>Servicio</th><th>Precio</th><th></th></tr></thead><tbody>
+        ${rubros().map((r) => { const ss = serviciosVisibles().filter((s) => s.rubro === r).sort((a, b) => a.nombre.localeCompare(b.nombre)); return ss.length ? `<tr class="grupo"><th colspan="3">${esc(r)} <small class="muted">(${ss.length})</small></th></tr>` + ss.map((s) => `<tr><td><strong>${esc(s.nombre)}</strong>${s.variable ? ' <span class="badge warm">Precio variable</span>' : ''}${s.porKg ? ` <span class="badge">${money(s.porKg)} por kg</span>` : ''}${s.horaDesde ? ` <span class="badge teal">${esc(s.horaDesde)}–${esc(s.horaHasta)}</span>` : ''}</td><td>${s.variable && !s.precio ? '—' : money(s.precio)}${s.variable && s.precio ? ' <small class="muted">desde</small>' : ''}</td><td class="actions">${isAdmin() ? `<button class="btn sm ghost" data-action="editarServicio" data-id="${s.id}">Editar</button>` : ''}</td></tr>`).join('') : ''; }).join('')}
         </tbody></table></div></div>`;
     }
     return `<div class="stack"><div class="chips">${tabs.map(([id, l]) => chip(l, 'ventaTab', { id }, ui.ventaTab === id)).join('')}</div>${body}</div>`;
@@ -123,13 +124,14 @@ export const SCREEN_RENDER = {
     return `<div class="grid g340">
       <form class="card stack" data-form="receta">
         <h3>Nueva receta · folio ${st().settings.folioReceta}</h3>
-        ${!u.cedula ? '<div class="alert">Agrega tu cédula profesional en Administración › Usuarios para que salga en la receta.</div>' : ''}
+        ${!u.cedula && !st().settings.cedulaMvz ? '<div class="alert">Agrega la cédula profesional (en Usuarios o en Ajustes › Clínica y cobros) para que salga en la receta.</div>' : ''}
         ${field('Paciente', `<select class="input" name="pacienteId" required>${pacOptions(ui.recetaPac || '')}</select>`)}
         ${field('Grupo (NOM-064-ZOO)', `<select class="input" name="grupo"><option value="I">Grupo I · receta cuantificada (original y copia)</option><option value="II" selected>Grupo II · receta simple</option><option value="III">Grupo III · venta libre</option></select>`)}
         <div class="grid g2">${field('Medicamento', '<input class="input" name="medicamento" required>')}${field('Presentación', '<input class="input" name="presentacion" placeholder="Ej. frasco 50 ml">')}</div>
         <div class="grid g2">${field('Cantidad', '<input class="input" name="cantidad" required placeholder="Ej. 1 frasco">')}${field('Duración', '<input class="input" name="duracion" placeholder="Ej. 7 días">')}</div>
         ${field('Indicaciones', '<textarea class="input" name="indicaciones" rows="3" required placeholder="Dosis, vía, horario"></textarea>')}
         <button class="btn" type="submit">Guardar y ver receta</button>
+        <button class="btn ghost" type="button" data-action="recetarioBlanco">${icon.print} Imprimir recetario en blanco</button>
       </form>
       <div class="card stack">
         <div class="card-h"><h3>Recetas emitidas</h3>${rs.length ? `<button class="btn sm ghost" data-action="exportRecetas">${icon.download} Libro (CSV)</button>` : ''}</div>
@@ -244,9 +246,11 @@ export const PARTS = {
   prod() {
     const q = ui.filtros.prod.trim().toLowerCase();
     let items = [];
-    const srvCard = (s) => `<article class="pcard lift"><div class="pcard-img" style="background:var(--teal-l)">${patita('#115E59', '#E6F4F1', 40)}</div><strong>${esc(s.nombre)}</strong><small class="muted">Servicio · ${esc(s.rubro)}</small><div class="pcard-foot"><b class="teal-t">${money(s.precio)}</b><button class="btn sm" data-action="addCart" data-tipo="servicio" data-id="${s.id}">Agregar</button></div></article>`;
+    const srvCard = (s) => `<article class="pcard lift"><div class="pcard-img" style="background:var(--teal-l)">${patita('#115E59', '#E6F4F1', 40)}</div><strong>${esc(s.nombre)}</strong><small class="muted">${esc(s.rubro)}${s.horaDesde ? ` · ${esc(s.horaDesde)}–${esc(s.horaHasta)}${enHorario(s) ? ' · <b class="ok-t">ahora</b>' : ''}` : ''}</small><div class="pcard-foot"><b class="teal-t">${s.porKg ? money(s.porKg) + '/kg' : s.variable && !s.precio ? 'Variable' : money(s.precio)}</b><button class="btn sm" data-action="addCart" data-tipo="servicio" data-id="${s.id}">Agregar</button></div></article>`;
     if (ui.cat === 'Servicios') {
-      items = serviciosVisibles().filter((s) => !q || s.nombre.toLowerCase().includes(q)).map(srvCard);
+      const grupos = rubros().map((r) => [r, serviciosVisibles().filter((s) => s.rubro === r && (!q || s.nombre.toLowerCase().includes(q)))]).filter(([, ss]) => ss.length);
+      if (!grupos.length) return empty('No hay servicios con ese nombre.');
+      return grupos.map(([r, ss]) => `<h4 class="grupo-h">${esc(r)}</h4><div class="pgrid">${ss.map(srvCard).join('')}</div>`).join('');
     } else {
       items = st().all('productos').filter((p) => p.activo !== false && (ui.cat === 'Todo' || p.cat === ui.cat) && (!q || p.nombre.toLowerCase().includes(q)))
         .map((p) => { const t = TINT[p.cat] || ['#F2F8F5', '#0F766E']; const enCarro = ui.cart.find((l) => l.tipo === 'producto' && l.refId === p.id); return `<article class="pcard lift">
@@ -267,12 +271,13 @@ export const PARTS = {
     return `${pend.length ? `<div class="porcobrar"><strong class="warm-t">Por cobrar (${pend.length})</strong>${pend.map((x) => { const p = pac(x.pacienteId); const vac = x.items.find((l) => l.vacuna && l.proxima && !l.agendada); return `<div class="row wrap"><span class="grow"><b>${esc(p ? p.mascota : '')}</b> <small class="muted">${esc(x.origen)} · ${money(x.items.reduce((a, l) => a + lineTotal(l), 0))}</small></span>${vac ? `<button class="btn sm ghost" data-action="nuevaCita" data-pac="${x.pacienteId}" data-fecha="${vac.proxima}" data-tipo="Vacuna" data-motivo="${esc('Refuerzo: ' + vac.nombre)}">Agendar próxima vacuna</button>` : ''}<button class="btn sm warm" data-action="cargarCobro" data-id="${x.id}">Cargar</button></div>`; }).join('')}</div>` : ''}
       <div class="card-h"><h3>Tu canasta</h3><small class="muted">${n} artículo${n === 1 ? '' : 's'}</small></div>
       ${field('Cliente (patitas de fidelidad y ticket por WhatsApp)', `<select class="input" data-change="ventaCliente">${pacOptions(ui.ventaCliente, 'Venta de mostrador')}</select>`)}
-      ${c.length ? c.map((l, i) => `<div class="cart-line zoom-sm"><div><strong>${esc(l.nombre)}</strong><small class="muted block">${l.q} × ${money(l.precio)}${l.desc ? ` · <span class="warm-t">−${l.desc}%</span>` : ''} = ${money(lineTotal(l))}</small></div>
-        <div class="row"><button class="round" data-action="cartQ" data-i="${i}" data-d="-1" aria-label="Quitar uno">−</button><b class="qty">${l.q}</b><button class="round" data-action="cartQ" data-i="${i}" data-d="1" aria-label="Agregar uno">+</button><button class="btn sm soft-warm" data-action="cartDesc" data-i="${i}">Descuento</button></div></div>`).join('') : '<div class="empty sm">La canasta está vacía como plato a la hora de comer.</div>'}
+      ${c.length ? c.map((l, i) => `<div class="cart-line zoom-sm"><div><strong>${esc(l.nombre)}</strong><small class="muted block">${l.q} × ${money(l.precio)}${l.desc ? ` · <span class="warm-t">−${l.desc}%</span>` : ''} = ${money(lineTotal(l))}</small>${lineaPrecioHTML(l, 'cart:' + i)}</div>
+        <div class="row"><button class="round" data-action="cartQ" data-i="${i}" data-d="-1" aria-label="Quitar uno">−</button><b class="qty">${l.q}</b><button class="round" data-action="cartQ" data-i="${i}" data-d="1" aria-label="Agregar uno">+</button><button class="btn sm ghost" data-action="editarPrecioLinea" data-k="cart:${i}">Precio</button><button class="btn sm soft-warm" data-action="cartDesc" data-i="${i}">Descuento</button></div></div>`).join('') : '<div class="empty sm">La canasta está vacía como plato a la hora de comer.</div>'}
       ${c.some((l) => l.grupo === 'I' || l.grupo === 'II') ? '<div class="alert">Hay un medicamento que requiere receta: se pedirá el folio al cobrar (NOM-064).</div>' : ''}
       <div class="sum"><span>Subtotal</span><span>${money(sub)}</span></div>
       <div class="sum warm-t"><span>Descuentos</span><span>− ${money(sub - tot)}</span></div>
       <div class="sum total"><span>Total (IVA incluido)</span><b>${money(tot)}</b></div>
+      ${descEfectivo() && c.length ? `<div class="sum ok-t"><span>Pagando en efectivo (−${descEfectivo()}%)</span><b>${money(Math.round(tot * (100 - descEfectivo())) / 100)}</b></div>` : ''}
       <button class="btn warm big" data-action="cobrar" ${c.length ? '' : 'disabled'}>Cobrar ${money(tot)}</button>
       ${c.length ? '<button class="link sm" data-action="vaciarCanasta">Vaciar canasta</button>' : ''}`;
   },
@@ -394,11 +399,20 @@ export const ADMIN_TABS = {
         ${field('Nombre', `<input class="input" name="clinica" value="${esc(s.clinica)}" required>`)}
         ${field('Teléfono (10 dígitos)', telInput('telefono', s.telefono))}
         ${field('Dirección', `<input class="input" name="direccion" value="${esc(s.direccion)}">`)}
+        <div class="grid g2">${field('MVZ responsable (sale en recetas)', `<input class="input" name="mvz" value="${esc(s.mvz || '')}" placeholder="Ej. MVZ Laura Vera">`)}${field('Cédula profesional', `<input class="input" name="cedulaMvz" value="${esc(s.cedulaMvz || '')}">`)}</div>
+        ${field('Descuento por pago en efectivo (%)', `<input class="input" type="number" name="descEfectivo" min="0" max="50" step="0.5" value="${Number(s.descEfectivo) || 0}">`)}
         ${field('Mensaje de recordatorio de cita', `<textarea class="input" name="msgCita" rows="3">${esc(s.msgCita)}</textarea>`)}
         ${field('Mensaje con el ticket por WhatsApp', `<textarea class="input" name="msgTicket" rows="2">${esc(s.msgTicket)}</textarea>`)}
         ${field('Mensaje “ya está listo” (estética)', `<textarea class="input" name="msgListo" rows="2">${esc(s.msgListo)}</textarea>`)}
         <button class="btn" type="submit">Guardar</button></form>
       <div class="stack">
+        <div class="card stack"><h3>Horario de atención</h3>
+          <p class="hint">Sale en recetas y tickets. Los cambios se guardan solos.</p>
+          <div class="horario">${(s.horario || SETTINGS_BASE.horario).map(([dia, abre, cierra, cerrado], i) => `<div class="row wrap"><b class="dia">${esc(dia)}</b>
+            <input class="input w-auto" type="time" value="${esc(abre)}" data-horario="${i}:abre" ${cerrado ? 'disabled' : ''} aria-label="${esc(dia)} abre">
+            <span class="muted">a</span><input class="input w-auto" type="time" value="${esc(cierra)}" data-horario="${i}:cierra" ${cerrado ? 'disabled' : ''} aria-label="${esc(dia)} cierra">
+            <label class="check"><input type="checkbox" ${cerrado ? '' : 'checked'} data-horario="${i}:cerrado"><span>Abierto</span></label></div>`).join('')}</div>
+        </div>
         <div class="card stack"><h3>Terminales bancarias</h3>
           <p class="hint">La comisión se descuenta sola en la contabilidad como egreso.</p>
           ${terminales().map((x) => `<div class="row wrap"><strong class="grow">${esc(x.nombre)}</strong><span class="badge">${x.comision}% comisión</span><button class="btn sm ghost" data-action="quitarTerminal" data-id="${x.id}" aria-label="Quitar ${esc(x.nombre)}">✕</button></div>`).join('')}

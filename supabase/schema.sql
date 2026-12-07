@@ -109,3 +109,19 @@ create policy imagenes_update on storage.objects for update
 drop policy if exists imagenes_delete on storage.objects;
 create policy imagenes_delete on storage.objects for delete
   using (bucket_id = 'imagenes' and public.es_miembro(((storage.foldername(name))[1])::uuid));
+
+-- ───────── Alta por correo (v1.3) ─────────
+-- Puedes registrar la clínica ANTES de crear su usuario: guarda el correo en clinicas.correo
+-- y, cuando se cree el usuario con ese correo en Authentication › Users, queda vinculado solo.
+alter table public.clinicas add column if not exists correo text;
+create or replace function public.vincular_clinica() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.miembros (user_id, clinica_id)
+    select new.id, c.id from public.clinicas c where c.correo is not null and lower(c.correo) = lower(new.email)
+  on conflict do nothing;
+  return new;
+end; $$;
+drop trigger if exists al_crear_usuario on auth.users;
+create trigger al_crear_usuario after insert or update of email on auth.users
+  for each row execute function public.vincular_clinica();

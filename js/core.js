@@ -92,7 +92,14 @@ export const minutosDesde = (iso) => Math.max(0, Math.round((Date.now() - new Da
 
 // ───────── Plantillas comunes ─────────
 const dataAttrs = (data) => Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ');
-export const img = (id, alt = '', cls = '') => (id ? `<img data-img="${esc(id)}" alt="${esc(alt)}" class="${cls}">` : '');
+export const img = (id, alt = '', cls = '') => (!id ? '' : /^(https?:|\/)/.test(id) ? `<img src="${esc(id)}" alt="${esc(alt)}" class="${cls}" loading="lazy">` : `<img data-img="${esc(id)}" alt="${esc(alt)}" class="${cls}">`);
+// Descuento por pago en efectivo (Ajustes › Clínica y cobros)
+export const descEfectivo = () => Math.max(0, Math.min(50, Number(st().settings.descEfectivo) || 0));
+export const totalCobro = (total, metodo) => (metodo === 'Efectivo' && descEfectivo() ? Math.round(total * (100 - descEfectivo())) / 100 : total);
+// Rubros de servicios (categorías)
+export const RUBROS_BASE = ['Consultas', 'Vacunas', 'Aplicaciones', 'Laboratorio e imagen', 'Cirugía', 'Procedimientos', 'Certificados', 'Estética', 'Hospital', 'Otros'];
+export const rubros = () => [...new Set(RUBROS_BASE.concat(st().all('servicios').map((s) => s.rubro).filter(Boolean)))];
+export const enHorario = (s, d = new Date()) => { if (!s.horaDesde || !s.horaHasta) return false; const h = d.toTimeString().slice(0, 5); return s.horaDesde <= s.horaHasta ? h >= s.horaDesde && h < s.horaHasta : h >= s.horaDesde || h < s.horaHasta; };
 export const avatar = (txt, cls = '', fotoId = '') => `<span class="avatar ${cls}">${fotoId ? img(fotoId, '') : esc(txt)}</span>`;
 export const avatarPac = (p, cls = 'lg teal') => avatar(p ? (p.mascota || '?')[0] : '?', cls, p && p.foto);
 export const chip = (label, action, data, on) => `<button class="chip ${on ? 'on' : ''}" data-action="${action}" ${dataAttrs(data)} aria-pressed="${on}">${esc(label)}</button>`;
@@ -158,6 +165,21 @@ body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0;padding:18px;bac
 .salto{page-break-after:always;height:0}
 .ticket{width:72mm;font-size:12px;margin:0 auto}.ticket table{width:100%;border-collapse:collapse}.ticket td{padding:2px 0;vertical-align:top}.ticket .r{text-align:right}.ticket .c{text-align:center}.ticket hr{border:0;border-top:1px dashed #000;margin:6px 0}
 @page{margin:12mm}
+.rxv{position:relative;border:2px solid var(--rx);border-radius:14px;overflow:hidden;margin:0 0 6mm;font-size:12.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-inside:avoid}
+.rxv-marca{position:absolute;right:-30px;bottom:-30px;width:230px;height:230px;pointer-events:none}
+.rxv-head{display:flex;align-items:center;gap:12px;background:var(--rx);color:#fff;padding:10px 14px}
+.rxv-logo{width:62px;height:62px;flex:none;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.rxv-logo .logo{width:62px;height:62px;object-fit:cover;border-radius:50%}.rxv-pata{display:block;width:44px;height:44px;background:var(--rx);border-radius:50%;padding:6px}
+.rxv-tit{flex:1}.rxv-clinica{font-size:21px;font-weight:800;letter-spacing:.3px}.rxv-mvz{font-size:14px;font-weight:700}.rxv-ced{font-size:11.5px;opacity:.92}
+.rxv-folio{text-align:right;font-size:12px;line-height:1.5}
+.rxv-datos{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 14px;padding:10px 14px 4px}
+.rxv-campo{display:flex;gap:6px;align-items:baseline;border-bottom:1px solid #BBB;padding:3px 0;min-width:0}.rxv-campo span{color:#555;font-size:11px;white-space:nowrap}.rxv-campo b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rxv-cuerpo{position:relative;min-height:62mm;padding:8px 14px 8px 54px}
+.rxv-rx{position:absolute;left:14px;top:6px;font:italic 800 26px Georgia,serif;color:var(--rx)}
+.rxv-lineas i{display:block;border-bottom:1px solid #CCC;height:6.6mm}.rxv-med{font-size:14px}
+.rxv-pie{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding:6px 14px 10px;border-top:3px solid var(--rx)}
+.rxv-firma{text-align:center;font-size:11px;color:#333;padding-top:16px}.rxv-info{text-align:right;font-size:10.5px;color:#444}
+.recetario .rxv{height:126mm;box-sizing:border-box}.recetario .rxv-cuerpo{min-height:46mm}.corte{text-align:center;color:#999;font-size:10px;margin:0 0 6mm;letter-spacing:1px}
 @media print{body{padding:0}}`;
 export const docCompleto = (html, titulo) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${PRINT_CSS}</style></head><body>${html}</body></html>`;
 export function descargarWord(html, nombre) {

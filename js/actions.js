@@ -3,11 +3,11 @@ import { $, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, sha256
 import {
   st, ui, hooks, EDICIONES, esDueno, isAdmin, esVet, canAccess, pac, userBy, lineTotal, precioFinal, CATS, hasEst, hasHosp, internadosActivos,
   chip, field, openModal, refreshModal, closeModal, toast, confirmar, verFoto, vistaPrevia, imprimirPreview, descargarWord, aplicarTema, tema, pacOptions, pickImg,
-  telValido, terminales, METODOS
+  telValido, terminales, METODOS, totalCobro, descEfectivo
 } from './core.js';
 import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
-import { ticketHTML, ticketWA, recetaHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
+import { ticketHTML, ticketWA, recetaHTML, recetarioBlancoHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
 import { ventasFiltradas, rangoVentas } from './screens.js';
 import {
   modalPaciente, modalPacienteForm, modalTurno, modalConsulta, modalCita, modalProducto, modalProductoForm, modalServicioForm, modalInternado,
@@ -123,6 +123,8 @@ export const actions = {
     const i = Number(d.i);
     openModal(() => { const l = ui.cart[i]; if (!l) return ''; return `<h2>Descuento en esta venta</h2><p class="muted">${esc(l.nombre)}</p><div class="chips">${[0, 5, 10, 15, 20].map((v) => chip(v ? v + '%' : 'Sin', 'setDescLinea', { i, v }, (l.desc || 0) === v)).join('')}</div>${field('Otro porcentaje (0 a 100)', `<input class="input w-auto" type="number" min="0" max="100" value="${l.desc || 0}" data-change="descLinea" data-i="${i}">`)}<div class="row end"><button class="btn" data-action="closeModal">Listo</button></div>`; });
   },
+  editarPrecioLinea: (d) => { ui.editPrecio = ui.editPrecio === d.k ? null : d.k; if (d.k.startsWith('cons:')) pintarCargos(); else refreshPart('cart'); setTimeout(() => document.querySelector(`[data-linea-precio="${d.k}"]`)?.focus(), 50); },
+  recetarioBlanco: () => vistaPrevia(recetarioBlancoHTML(), { titulo: 'Recetario en blanco', archivo: 'Recetario' }),
   setDescLinea: (d) => { const l = ui.cart[Number(d.i)]; if (l) l.desc = Number(d.v); guardarCarrito(); refreshModal(); refreshPart('cart'); },
   cargarCobro: (d) => {
     const c = st().get('cobros', d.id); if (!c) return;
@@ -136,7 +138,9 @@ export const actions = {
   cobroTarjeta: (d) => { ui.cobro.tarjetaTipo = d.v; refreshModal(); },
   cobroRapido: (d) => { ui.cobro.recibido = String(d.v); refreshModal(); },
   confirmarCobro: async () => {
-    const c = ui.cobro; const total = totalCanasta();
+    const c = ui.cobro; const total = totalCobro(totalCanasta(), c.metodo);
+    const sinPrecio = ui.cart.find((l) => (l.variable || l.porKg) && !(Number(l.precio) > 0));
+    if (sinPrecio) return toast(`Escribe el precio de “${sinPrecio.nombre}” en la canasta.`, 'err');
     if (ui.cart.some((l) => l.grupo === 'I' || l.grupo === 'II') && !c.folio.trim()) return toast('Escribe el folio de la receta.', 'err');
     if (c.metodo === 'Efectivo' && c.recibido && Number(c.recibido) < total) return toast('El pago no alcanza el total.', 'err');
     if (c.metodo === 'Transferencia' && !c.referencia.trim() && !ui.tmp.comprobante) return toast('Anota la referencia o agrega la foto del comprobante.', 'err');
@@ -251,7 +255,8 @@ export async function finalizarVenta() {
   const lineas = ui.cart.map((l) => ({ ...l }));
   for (const l of lineas) if (l.tipo === 'producto') { const p = st().get('productos', l.refId); if (!p || p.stock < l.q) return toast(`No hay suficiente ${l.nombre}.`, 'err'); }
   const subtotal = lineas.reduce((a, l) => a + l.precio * l.q, 0);
-  const total = lineas.reduce((a, l) => a + lineTotal(l), 0);
+  const totalLineas = lineas.reduce((a, l) => a + lineTotal(l), 0);
+  const total = totalCobro(totalLineas, c.metodo); const descEf = Math.round((totalLineas - total) * 100) / 100;
   const recibido = c.metodo === 'Efectivo' ? (c.recibido ? Number(c.recibido) : total) : total;
   if (c.metodo === 'Terminal') { const term = terminales().find((x) => x.id === c.terminal) || terminales()[0]; c.termInfo = { terminal: term.nombre, tarjetaTipo: c.tarjetaTipo || '', comision: Math.round(total * (Number(term.comision) || 0)) / 100 }; }
   let comprobante = '';
@@ -259,8 +264,8 @@ export async function finalizarVenta() {
   const v = {
     id: uid(), fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id, pacienteId: ui.ventaCliente || '', pago: c.metodo,
     pagoDet: { metodo: c.metodo, recibido, cambio: c.metodo === 'Efectivo' ? Math.max(0, recibido - total) : 0, referencia: c.metodo === 'Efectivo' ? '' : (c.referencia || '').trim(), ultimos: c.metodo === 'Terminal' ? (c.ultimos || '').trim() : '', comprobante },
-    items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat, vacuna, proxima, agendada }) => ({ tipo, refId, nombre, rubro, q, precio, desc, cat: cat || '', ...(vacuna ? { vacuna: true, proxima: proxima || '', agendada: !!agendada } : {}) })),
-    subtotal, descuento: subtotal - total, total, folioReceta: (c.folio || '').trim(), premios: []
+    items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat, vacuna, proxima, agendada }) => ({ tipo, refId, nombre, rubro, q, precio: Number(precio) || 0, desc, cat: cat || '', ...(vacuna ? { vacuna: true, proxima: proxima || '', agendada: !!agendada } : {}) })),
+    subtotal, descuento: subtotal - total, total, ...(descEf ? { descEfectivo: descEf, descEfectivoPct: descEfectivo() } : {}), folioReceta: (c.folio || '').trim(), premios: []
   };
   if (c.termInfo) Object.assign(v.pagoDet, c.termInfo);
   for (const l of lineas) {
@@ -400,7 +405,7 @@ export const forms = {
   async servicio(f, form) {
     const id = form.dataset.id;
     const s = id ? st().get('servicios', id) : { id: uid() };
-    Object.assign(s, { nombre: f.nombre.trim(), precio: Number(f.precio), rubro: f.rubro, activo: !!f.activo });
+    Object.assign(s, { nombre: f.nombre.trim(), precio: Number(f.precio), rubro: (f.rubro || 'Otros').trim(), activo: !!f.activo, variable: !!f.variable, porKg: Number(f.porKg) || 0, horaDesde: f.horaDesde || '', horaHasta: f.horaHasta || '' });
     await st().put('servicios', s); toast('Servicio guardado.'); closeModal(); refresh();
   },
   async fidelidad(f, form) {
@@ -429,7 +434,9 @@ export const forms = {
     i.alta = hoy(); i.notaAlta = (f.nota || '').trim(); await st().put('internados', i);
     await st().put('historial', { id: uid(), pacienteId: i.pacienteId, fecha: hoy(), hora: ahoraHora(), tipo: 'Alta', nota: `Alta tras ${dias} día(s). ${f.nota || ''}`, usuarioId: ui.user.id });
     if (f.cargo) {
-      const s = st().all('servicios').find((x) => x.rubro === 'Hospital') || { id: 's-hosp-dia', nombre: 'Hospitalización por día', precio: 600 };
+      const hs = st().all('servicios').filter((x) => x.rubro === 'Hospital' && x.activo !== false); const peso = parseFloat(String((pac(i.pacienteId) || {}).peso || '').replace(',', '.'));
+      const rango = (x) => { const m = x.nombre.match(/(\d+(?:\.\d+)?)\s*(?:–|-|a)\s*(\d+(?:\.\d+)?)\s*kg/i); if (m) return [Number(m[1]), Number(m[2])]; const n = x.nombre.match(/(\d+(?:\.\d+)?)\s*kg\s*(?:y|o)\s*m[aá]s/i); return n ? [Number(n[1]), Infinity] : null; };
+      const s = (peso > 0 && hs.find((x) => { const r = rango(x); return r && peso >= r[0] && peso < r[1]; })) || hs.find((x) => x.id === 's-hosp-dia') || hs[0] || { id: 's-hosp-dia', nombre: 'Hospitalización por día', precio: 600 };
       await st().put('cobros', { id: uid(), pacienteId: i.pacienteId, items: [{ tipo: 'servicio', refId: s.id, nombre: s.nombre, precio: s.precio, q: dias, desc: 0, rubro: 'Hospital' }], origen: 'Hospitalización', usuarioId: ui.user.id, estado: 'pendiente', creado: new Date().toISOString() });
     }
     closeModal(); refresh();
@@ -451,7 +458,8 @@ export const forms = {
   async clinica(f) {
     if (!telValido(f.telefono)) return toast('El teléfono debe tener 10 dígitos, solo números.', 'err');
     const logo = await resolverImagen('logo', st().settings.logo); ui.tmp = {};
-    await st().setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo, msgTicket: f.msgTicket, logo });
+    const pct = Number(f.descEfectivo); if (!(pct >= 0 && pct <= 50)) return toast('El descuento en efectivo va de 0 a 50%.', 'err');
+    await st().setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo, msgTicket: f.msgTicket, logo, mvz: (f.mvz || '').trim(), cedulaMvz: (f.cedulaMvz || '').trim(), descEfectivo: pct });
     toast('Ajustes guardados.'); render();
   },
   async pin(f) {
@@ -483,6 +491,11 @@ export const changes = {
     } catch (e) { toast(e.message, 'err'); }
   },
   fondoGuardar: async (el) => { const f = { ...st().settings.fondo, [el.dataset.fondo]: Number(el.value) }; await st().setSettings({ fondo: f }); aplicarFondo(f); const m = document.querySelector('.fondo-mira'); if (m) { m.style.left = f.x + '%'; m.style.top = f.y + '%'; } },
+  horario: async (el) => {
+    const [i, k] = el.dataset.horario.split(':'); const h = (st().settings.horario || SETTINGS_BASE.horario).map((x) => x.slice());
+    if (k === 'cerrado') h[i][3] = !el.checked; else h[i][k === 'abre' ? 1 : 2] = el.value;
+    await st().setSettings({ horario: h }); toast('Horario guardado.'); if (k === 'cerrado') refresh();
+  },
   consProx: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consProx)]; if (l) l.proxima = el.value; },
   consAgendar: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consAgendar)]; if (l) l.agendar = el.checked; },
   temaColor: async (el) => { const t = { ...tema(), color: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
@@ -523,3 +536,15 @@ export function inputCobro(el) {
 // Redibuja solo la parte de cobros de la consulta (no borra lo escrito en el formulario)
 export function pintarCargos() { const el = document.getElementById('part-cargos'); if (el) el.innerHTML = cargosHTML(); }
 export function pintarConsMas() { const el = document.getElementById('part-consmas'); if (el) el.innerHTML = consMasHTML(); }
+
+// Precio y peso editables por línea (canasta "cart:i" o consulta "cons:i")
+export function lineaDeClave(k) { const [w, i] = k.split(':'); const arr = w === 'cons' ? (ui.cons ? ui.cons.lineas : []) : ui.cart; return arr[Number(i)]; }
+export function cambiarLinea(el) {
+  const k = el.dataset.lineaPrecio || el.dataset.lineaKg; const l = lineaDeClave(k); if (!l) return;
+  if (el.dataset.lineaKg) {
+    l.kg = el.value; const kg = Number(el.value) || 0;
+    l.precio = Math.round(kg * l.porKg * 100) / 100;
+    const base = l.nombre.replace(/ \([\d.,]+ kg\)$/, ''); l.nombre = kg ? `${base} (${kg} kg)` : base;
+  } else l.precio = Math.max(0, Number(el.value) || 0);
+  if (k.startsWith('cons:')) pintarCargos(); else { guardarCarrito(); refreshPart('cart'); }
+}
