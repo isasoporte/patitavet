@@ -30,6 +30,8 @@ async function resolverImagen(key, actual) {
 }
 async function resolverImagenes(key) { const arr = ui.tmp[key] || []; const ids = []; for (const d of arr) ids.push(await st().guardarImagen(d)); return ids; }
 
+const pesoPac = (id) => { const n = parseFloat(String((pac(id) || {}).peso || '').replace(',', '.')); return n > 0 ? n : 0; };
+const ponerPeso = (l, kg) => { if (!l.porKg || Number(l.kg) > 0 || !(kg > 0)) return; l.kg = String(kg); l.precio = Math.round(kg * l.porKg * 100) / 100; l.nombre = `${l.nombre.replace(/ \([\d.,]+ kg\)$/, '')} (${kg} kg)`; };
 export const actions = {
   go: (d) => { ui.screen = d.id; if (window.matchMedia('(max-width: 760px)').matches && document.body.classList.contains('ui-lateral')) ui.menuOpen = false; closeModal(); render(); $('#main')?.scrollTo(0, 0); },
   toggleMenu: () => { ui.menuOpen = !ui.menuOpen; try { localStorage.setItem('patitavet:menu', ui.menuOpen ? '1' : '0'); } catch (e) { /* */ } $('.shell')?.classList.toggle('collapsed', !ui.menuOpen); const b = $('.side-top .icon-btn'); if (b) { b.setAttribute('aria-label', ui.menuOpen ? 'Ocultar menú' : 'Mostrar menú'); b.setAttribute('aria-expanded', ui.menuOpen); } },
@@ -104,8 +106,8 @@ export const actions = {
       if (l) l.q++; else ui.cart.push({ tipo: 'producto', refId: p.id, nombre: p.nombre, precio: precioFinal(p), q: 1, desc: 0, rubro: 'Productos', cat: p.cat, grupo: p.grupo });
     } else {
       const s = st().get('servicios', d.id);
-      const l = ui.cart.find((x) => x.tipo === 'servicio' && x.refId === s.id && !x.esteticaId && !x.cobroId);
-      if (l) l.q++; else ui.cart.push(lineaDe('servicio', s));
+      const l = !s.variable && !s.porKg && ui.cart.find((x) => x.tipo === 'servicio' && x.refId === s.id && !x.esteticaId && !x.cobroId);
+      if (l) l.q++; else { const n = lineaDe('servicio', s); ponerPeso(n, pesoPac(ui.ventaCliente)); ui.cart.push(n); }
     }
     guardarCarrito();
     if (d.close) { closeModal(); toast('Agregado a la canasta.'); }
@@ -115,10 +117,10 @@ export const actions = {
     const l = ui.cart[Number(d.i)]; if (!l) return;
     const nq = l.q + Number(d.d);
     if (l.tipo === 'producto' && nq > st().get('productos', l.refId).stock) return toast('No hay más existencia.');
-    if (nq <= 0) ui.cart.splice(Number(d.i), 1); else l.q = nq;
+    if (nq <= 0) { ui.cart.splice(Number(d.i), 1); ui.editPrecio = null; } else l.q = nq;
     guardarCarrito(); refreshPart('prod'); refreshPart('cart');
   },
-  vaciarCanasta: () => confirmar('¿Vaciar la canasta?', async () => { ui.cart = []; guardarCarrito(); refresh(); }, 'Vaciar'),
+  vaciarCanasta: () => confirmar('¿Vaciar la canasta?', async () => { ui.cart = []; ui.editPrecio = null; guardarCarrito(); refresh(); }, 'Vaciar'),
   cartDesc: (d) => {
     const i = Number(d.i);
     openModal(() => { const l = ui.cart[i]; if (!l) return ''; return `<h2>Descuento en esta venta</h2><p class="muted">${esc(l.nombre)}</p><div class="chips">${[0, 5, 10, 15, 20].map((v) => chip(v ? v + '%' : 'Sin', 'setDescLinea', { i, v }, (l.desc || 0) === v)).join('')}</div>${field('Otro porcentaje (0 a 100)', `<input class="input w-auto" type="number" min="0" max="100" value="${l.desc || 0}" data-change="descLinea" data-i="${i}">`)}<div class="row end"><button class="btn" data-action="closeModal">Listo</button></div>`; });
@@ -128,7 +130,7 @@ export const actions = {
   setDescLinea: (d) => { const l = ui.cart[Number(d.i)]; if (l) l.desc = Number(d.v); guardarCarrito(); refreshModal(); refreshPart('cart'); },
   cargarCobro: (d) => {
     const c = st().get('cobros', d.id); if (!c) return;
-    c.items.forEach((l) => ui.cart.push({ ...l, cobroId: c.id }));
+    c.items.forEach((l) => { const n = { ...l, cobroId: c.id }; ponerPeso(n, pesoPac(c.pacienteId)); ui.cart.push(n); });
     if (c.pacienteId) ui.ventaCliente = c.pacienteId;
     guardarCarrito(); refresh(); toast('Cargado a la canasta.');
   },
@@ -139,8 +141,8 @@ export const actions = {
   cobroRapido: (d) => { ui.cobro.recibido = String(d.v); refreshModal(); },
   confirmarCobro: async () => {
     const c = ui.cobro; const total = totalCobro(totalCanasta(), c.metodo);
-    const sinPrecio = ui.cart.find((l) => (l.variable || l.porKg) && !(Number(l.precio) > 0));
-    if (sinPrecio) return toast(`Escribe el precio de “${sinPrecio.nombre}” en la canasta.`, 'err');
+    const sinPrecio = ui.cart.find((l) => !(Number(l.precio) > 0));
+    if (sinPrecio) return toast(`“${sinPrecio.nombre}” está en $0. Escribe su ${sinPrecio.porKg ? 'peso' : 'precio'} en la canasta (botón Precio).`, 'err');
     if (ui.cart.some((l) => l.grupo === 'I' || l.grupo === 'II') && !c.folio.trim()) return toast('Escribe el folio de la receta.', 'err');
     if (c.metodo === 'Efectivo' && c.recibido && Number(c.recibido) < total) return toast('El pago no alcanza el total.', 'err');
     if (c.metodo === 'Transferencia' && !c.referencia.trim() && !ui.tmp.comprobante) return toast('Anota la referencia o agrega la foto del comprobante.', 'err');
@@ -322,6 +324,7 @@ export const forms = {
     const nota = [f.motivo && `Motivo: ${f.motivo}`, signos && `Signos: ${signos}`, f.hallazgos && `Hallazgos: ${f.hallazgos}`, f.diagnostico && `Diagnóstico: ${f.diagnostico}`, f.tratamiento && `Tratamiento: ${f.tratamiento}`].filter(Boolean).join('\n') || 'Consulta sin notas.';
     await st().put('historial', { id: uid(), pacienteId: p.id, fecha: hoy(), hora: ahoraHora(), tipo: 'Consulta', nota, usuarioId: ui.user.id, imagenes, consulta: { motivo: f.motivo, peso: f.peso, temp: f.temp, fc: f.fc, fr: f.fr, hallazgos: f.hallazgos, diagnostico: f.diagnostico, tratamiento: f.tratamiento } });
     const lineas = (ui.cons && ui.cons.turnoId === t.id ? ui.cons.lineas : []).map((l) => ({ ...l }));
+    lineas.forEach((l) => ponerPeso(l, pesoPac(p.id)));
     // vacunas aplicadas: quedan en el expediente y, si se pidió, se agenda la siguiente
     for (const l of lineas.filter((x) => x.vacuna)) {
       const nombre = l.nombre.replace(/^Vacuna\s*/i, '').replace(/^./, (m) => m.toUpperCase());
@@ -493,7 +496,7 @@ export const changes = {
   fondoGuardar: async (el) => { const f = { ...st().settings.fondo, [el.dataset.fondo]: Number(el.value) }; await st().setSettings({ fondo: f }); aplicarFondo(f); const m = document.querySelector('.fondo-mira'); if (m) { m.style.left = f.x + '%'; m.style.top = f.y + '%'; } },
   horario: async (el) => {
     const [i, k] = el.dataset.horario.split(':'); const h = (st().settings.horario || SETTINGS_BASE.horario).map((x) => x.slice());
-    if (k === 'cerrado') h[i][3] = !el.checked; else h[i][k === 'abre' ? 1 : 2] = el.value;
+    if (k === 'cerrado') { h[i][3] = !el.checked; if (el.checked) { h[i][1] = h[i][1] || '09:00'; h[i][2] = h[i][2] || '18:00'; } } else h[i][k === 'abre' ? 1 : 2] = el.value;
     await st().setSettings({ horario: h }); toast('Horario guardado.'); if (k === 'cerrado') refresh();
   },
   consProx: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consProx)]; if (l) l.proxima = el.value; },

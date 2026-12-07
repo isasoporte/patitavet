@@ -82,7 +82,7 @@ export function modalConsulta(turnoId) {
   const c = t.borrador || {};
   const activos = st().all('servicios').filter((x) => x.activo !== false);
   const base = (t.tipo === 'Seguimiento' && activos.find((x) => x.id === 's-revision')) || (t.tipo === 'Urgencia' && activos.find((x) => x.rubro === 'Consultas' && /urgenc/i.test(x.nombre)))
-    || activos.find((x) => x.rubro === 'Consultas' && enHorario(x)) || activos.find((x) => x.id === 's-consulta') || activos.find((x) => x.rubro === 'Consultas');
+    || activos.find((x) => x.rubro === 'Consultas' && enHorario(x, t.llegada ? new Date(t.llegada) : new Date())) || activos.find((x) => x.id === 's-consulta') || activos.find((x) => x.rubro === 'Consultas');
   ui.cons = { turnoId, panel: '', q: '', lineas: c.lineas ? c.lineas.map((l) => ({ ...l })) : base ? [lineaDe('servicio', base)] : [] };
   const seg = p.seguimiento || {};
   openModal(() => `<div class="m-head">${avatarPac(p, 'xl teal')}<div><h2>Consulta · ${esc(p.mascota)}</h2><p class="muted"><span class="badge ${t.tipo === 'Seguimiento' ? 'teal' : 'warm'}">${esc(t.tipo || 'Consulta')}</span> Llegó ${new Date(t.llegada).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · registró ${esc((userBy(t.creadoPor) || {}).nombre || 'recepción')}</p></div></div>
