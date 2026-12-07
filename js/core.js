@@ -148,7 +148,7 @@ export function confirmar(texto, onOk, okTxt = 'Sí, continuar') {
   openModal(() => `<h2>¿Seguro?</h2><p>${esc(texto)}</p><div class="row end"><button class="btn ghost" data-action="closeModal">Cancelar</button><button class="btn danger" data-action="confirmOk">${esc(okTxt)}</button></div>`);
   ui.confirmFn = onOk;
 }
-export function verFoto(id) { openModal(() => `<img data-img="${esc(id)}" alt="Imagen ampliada" class="foto-grande">`, 'wide'); }
+export function verFoto(id) { openModal(() => img(id, 'Imagen ampliada', 'foto-grande'), 'wide'); }
 
 // ───────── Vista previa, impresión y Word ─────────
 export const PRINT_CSS = `

@@ -394,3 +394,4 @@ tr.grupo th{background:var(--teal-l,#E6F4F1);text-align:left;font-size:.9rem}
 .linea-precio{gap:8px;margin-top:6px}.linea-precio .field{margin:0}.linea-precio input{max-width:120px}
 .horario .row{gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed var(--line,#E5E7EB)}.horario .dia{min-width:92px}
 .horario input[type=time]{max-width:130px}
+.pcard-img img[src^="/clientes/"],.avatar img[src^="/clientes/"]{object-fit:contain;background:#fff}

@@ -23,9 +23,9 @@ const abrirEnlace = (url) => { const a = document.createElement('a'); a.href = u
 
 // Guarda la imagen elegida en el formulario (key) y devuelve el id final para el registro.
 async function resolverImagen(key, actual) {
-  const t = ui.tmp[key];
-  if (t === '__quitar__') { if (actual) await st().borrarImagen(actual).catch(() => {}); return ''; }
-  if (typeof t === 'string' && t.startsWith('data:')) { const id = await st().guardarImagen(t); if (actual) await st().borrarImagen(actual).catch(() => {}); return id; }
+  const t = ui.tmp[key]; const borrar = async (x) => { if (x && !/^(https?:|\/)/.test(x)) await st().borrarImagen(x).catch(() => {}); };
+  if (t === '__quitar__') { await borrar(actual); return ''; }
+  if (typeof t === 'string' && t.startsWith('data:')) { const id = await st().guardarImagen(t); await borrar(actual); return id; }
   return actual || '';
 }
 async function resolverImagenes(key) { const arr = ui.tmp[key] || []; const ids = []; for (const d of arr) ids.push(await st().guardarImagen(d)); return ids; }
