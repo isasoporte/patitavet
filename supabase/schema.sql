@@ -64,6 +64,12 @@ create policy registros_update on public.registros for update using (public.es_m
 drop policy if exists registros_delete on public.registros;
 create policy registros_delete on public.registros for delete using (public.es_miembro(clinica_id));
 
+-- Permisos de la API (las políticas de arriba deciden qué filas ve cada clínica).
+grant usage on schema public to anon, authenticated;
+grant select on public.clinicas, public.miembros to authenticated;
+grant select, insert, update, delete on public.registros to authenticated;
+grant execute on function public.es_miembro(uuid) to authenticated;
+
 -- Tiempo real: los cambios de un equipo aparecen en los demás.
 do $$ begin
   alter publication supabase_realtime add table public.registros;
