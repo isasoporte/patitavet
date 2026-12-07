@@ -27,12 +27,8 @@ export const SETTINGS_BASE = {
   msgTicket: '¡Gracias por tu compra en {clinica}! Aquí está tu ticket:',
   msgListo: '¡Hola {dueno}! {mascota} ya está bañadito y guapísimo, listo para volver a casa. — {clinica}',
   campana: '¡Miau! Este mes tu peludito tiene 10% en croquetas. Muestra este mensaje en caja. — {clinica}',
-  planesVacuna: [
-    { id: 'cachorro', titulo: 'Cachorro', sub: 'Perro, 6 a 16 semanas', dosis: [['6 semanas', 'Parvovirus'], ['8 semanas', 'Polivalente (moquillo, hepatitis, parvo)'], ['12 semanas', 'Refuerzo polivalente'], ['16 semanas', 'Antirrábica']] },
-    { id: 'gatito', titulo: 'Gatito', sub: 'Gato, 8 a 16 semanas', dosis: [['8 semanas', 'Triple felina'], ['12 semanas', 'Refuerzo triple felina'], ['16 semanas', 'Antirrábica']] },
-    { id: 'adulto', titulo: 'Adulto', sub: 'Refuerzos cada año', dosis: [['Cada año', 'Refuerzo polivalente o triple felina'], ['Cada año', 'Antirrábica'], ['Cada 3 meses', 'Desparasitación']] }
-  ]
-};
+  planAgendar: true,
+  msgDesp: '¡Hola {dueno}! A {mascota} le toca su desparasitación ({vacuna}) el {fecha}. ¿Le apartamos su lugar? Responde SÍ y lo agendamos. — {clinica}'};
 
 function vacia() {
   const db = { settings: structuredClone(SETTINGS_BASE) };

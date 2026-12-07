@@ -3,11 +3,12 @@ import { CONFIG } from './config.js';
 import { esc, money, hoy, addDays, diffDays, fmtFecha, fmtMes, fmtFechaLarga, initials, waLink, patita, icon } from './util.js';
 import {
   st, ui, EDICIONES, ROLES, SCREENS, ed, hasEst, hasHosp, esDueno, isAdmin, esVet, canAccess, pac, pacTxt, userBy, fill, byHora, lineTotal, precioFinal,
-  serviciosVisibles, CATS, ETAPAS, jaulaNombre, internadosActivos, turnosHoy, cobrosPendientes, ventasValidas, vacunasPendientes, estadoVac, proximaDosis, minutosDesde,
+  serviciosVisibles, CATS, ETAPAS, jaulaNombre, internadosActivos, turnosHoy, cobrosPendientes, ventasValidas, estadoVac, proximaDosis, minutosDesde,
   img, avatar, avatarPac, chip, empty, toggleBtn, pacOptions, field, btnNuevoPaciente, pickImg, tema, PALETAS, FUENTES, TAMANOS, INTERFACES, interfazActual,
-  METODOS, metodoNombre, terminales, telInput, rubros, enHorario, descEfectivo
+  METODOS, metodoNombre, terminales, telInput, rubros, enHorario, descEfectivo, grupos4, datosTransfer, mensajeTransfer, MSG_TRANSFER
 } from './core.js';
 import { lineaPrecioHTML } from './modals.js';
+import { vacunasPendientes, mensajeAviso, plantillas, TIPOS_PLAN, MSG_DESP } from './planes.js';
 import { FAQ, fondoUrlActual } from './extras.js';
 import { datosMes, datosRango } from './docs.js';
 import { SETTINGS_BASE } from './store.js';
@@ -143,20 +144,23 @@ export const SCREEN_RENDER = {
   vacunas() {
     const pend = vacunasPendientes();
     const r = st().settings.recordatorios || {};
-    const planes = st().settings.planesVacuna || SETTINGS_BASE.planesVacuna;
+    const pls = plantillas();
+    const dosisTxt = (d, k) => (k === 0 ? 'Al iniciar' : d.dias ? `${d.dias} días después` : 'El mismo día') + (d.repite ? ` · refuerzo cada ${d.repite} días` : '');
     return `<div class="stack">
       <div class="grid g300">
-        <div class="card stack"><div class="card-h"><h3>Colitas con vacuna pendiente</h3><span class="badge">${pend.length}</span></div>
-          ${pend.length ? pend.map((v) => { const p = pac(v.pacienteId); const link = waLink(p.telefono, fill(st().settings.msgVacuna, { dueno: p.dueno, mascota: p.mascota, vacuna: v.vacuna, fecha: fmtFecha(v.proxima), clinica: st().settings.clinica })); return `<div class="vac-row"><div class="grow"><strong>${esc(p.mascota)} · ${esc(v.vacuna)}</strong><small class="${v.dias < 0 ? 'danger-t' : ''}">${estadoVac(v.dias)} · ${esc(p.dueno)}</small></div>${link ? `<a class="btn sm wa" href="${link}" target="_blank" rel="noopener">${icon.wa} Avisar</a>` : '<span class="hint">Sin teléfono</span>'}<button class="btn sm ghost" data-action="nuevaCita" data-pac="${p.id}" data-fecha="${v.proxima < hoy() ? hoy() : v.proxima}" data-tipo="Vacuna" data-motivo="${esc('Vacuna: ' + v.vacuna)}">Agendar</button>${esVet() ? `<button class="btn sm ghost" data-action="aplicarVacuna" data-id="${v.id}">Aplicada</button>` : ''}</div>`; }).join('') : empty('Ni un peludito con vacuna pendiente.')}
+        <div class="card stack"><div class="card-h"><h3>Próximas vacunas y desparasitaciones</h3><span class="badge">${pend.length}</span></div>
+          ${pend.length ? pend.map((v) => { const p = pac(v.pacienteId); const link = waLink(p.telefono, mensajeAviso(v)); return `<div class="vac-row"><div class="grow"><strong>${esc(p.mascota)} · ${esc(v.vacuna)}</strong><small class="${v.dias < 0 ? 'danger-t' : ''}">${v.tipo === 'desp' && !/despar/i.test(v.vacuna) ? 'Desparasitación · ' : ''}${estadoVac(v.dias)} · ${esc(p.dueno)}${v.plan ? ' · plan ' + esc(v.plan) : ''}</small></div>${link ? `<a class="btn sm wa" href="${link}" target="_blank" rel="noopener">${icon.wa} Avisar</a>` : '<span class="hint">Sin teléfono</span>'}<button class="btn sm ghost" data-action="nuevaCita" data-pac="${p.id}" data-fecha="${v.proxima < hoy() ? hoy() : v.proxima}" data-tipo="Vacuna" data-motivo="${esc((v.tipo === 'desp' ? 'Desparasitación: ' : 'Vacuna: ') + v.vacuna)}">Agendar</button>${esVet() ? `<button class="btn sm ghost" data-action="aplicarVacuna" data-id="${esc(v.id)}">Aplicada</button>` : ''}</div>`; }).join('') : empty('Ni un peludito con vacuna o desparasitación pendiente.')}
         </div>
         <div class="card stack"><h3>¿Cuándo avisar?</h3>
-          ${[['a7', '7 días antes', 'Aviso con tiempo para apartar cita'], ['a1', '1 día antes', 'Confirmación: responde SÍ'], ['dia', 'El mismo día', 'Te esperamos, colita feliz'], ['tarde', 'Si ya se pasó', 'Seguimiento amable para reagendar']].map(([k, t, s]) => `<div class="row"><div class="grow"><strong>${t}</strong><small class="muted block">${s}</small></div>${toggleBtn(!!r[k], 'toggleRecord', { k })}</div>`).join('')}
-          ${isAdmin() ? `<form data-form="msgVacuna" class="stack">${field('Mensaje de WhatsApp', `<textarea class="input" name="msg" rows="3">${esc(st().settings.msgVacuna)}</textarea>`)}<p class="hint">Usa {dueno}, {mascota}, {vacuna}, {fecha} y {clinica}.</p><button class="btn sm" type="submit">Guardar mensaje</button></form>` : ''}
+          ${[['a7', '7 días antes', 'Aviso con tiempo para apartar cita'], ['a1', '1 día antes', 'Confirmación: responde SÍ'], ['dia', 'El mismo día', 'Te esperamos, colita feliz'], ['tarde', 'Si ya se pasó', 'Seguimiento amable para reagendar']].map(([k, t, sub]) => `<div class="row"><div class="grow"><strong>${t}</strong><small class="muted block">${sub}</small></div>${toggleBtn(!!r[k], 'toggleRecord', { k })}</div>`).join('')}
+          <div class="row"><div class="grow"><strong>Agendar sola la siguiente dosis</strong><small class="muted block">Al aplicar una vacuna o desparasitación se crea la cita de la siguiente</small></div>${toggleBtn(st().settings.planAgendar !== false, 'togglePlanAgendar', {})}</div>
+          ${isAdmin() ? `<form data-form="msgVacuna" class="stack">${field('Mensaje de vacuna', `<textarea class="input" name="msg" rows="3">${esc(st().settings.msgVacuna)}</textarea>`)}${field('Mensaje de desparasitación', `<textarea class="input" name="msgDesp" rows="3">${esc(st().settings.msgDesp || MSG_DESP)}</textarea>`)}<p class="hint">Usa {dueno}, {mascota}, {vacuna}, {fecha} y {clinica}.</p><button class="btn sm" type="submit">Guardar mensajes</button></form>` : ''}
           <p class="hint">Cada aviso abre WhatsApp con el mensaje listo. El envío 100% automático necesita la API de WhatsApp Business.</p>
         </div>
       </div>
-      <div class="grid g300">${planes.map((pl) => `<div class="card"><h3>Plan ${esc(pl.titulo)}</h3><p class="muted">${esc(pl.sub)}</p>${pl.dosis.map(([e, v]) => `<div class="dose">${patita('#0F766E', '#FFFFFF', 28)}<div><strong>${esc(v)}</strong><small class="muted block">${esc(e)}</small></div></div>`).join('')}</div>`).join('')}</div>
-      <p class="hint">Planes de referencia: el MVZ ajusta vacunas y fechas en cada paciente.</p>
+      <div class="card-h"><h3>Planes de vacunación y desparasitación</h3>${esVet() ? '<button class="btn sm" data-action="editarPlantilla">+ Nuevo plan</button>' : ''}</div>
+      <div class="grid g300">${pls.map((pl) => `<div class="card stack sm"><div class="row"><div class="grow"><h3>${esc(pl.titulo)}</h3><small class="muted">${esc(TIPOS_PLAN[pl.tipo] || 'Vacunación')}${pl.especie ? ' · ' + esc(pl.especie) : ''}${pl.sub ? ' · ' + esc(pl.sub) : ''}</small></div>${esVet() ? `<button class="btn sm ghost" data-action="editarPlantilla" data-id="${esc(pl.id)}">Editar</button>` : ''}</div>${pl.dosis.map((d, k) => `<div class="dose">${patita(pl.tipo === 'desp' ? '#B45309' : '#0F766E', '#FFFFFF', 28)}<div><strong>${esc(d.nombre)}</strong><small class="muted block">${dosisTxt(d, k)}</small></div></div>`).join('')}</div>`).join('')}</div>
+      <p class="hint">El MVZ asigna un plan a cada paciente desde su expediente y puede mover fechas. Al aplicar una dosis, las siguientes se recorren solas.</p>
     </div>`;
   },
 
@@ -217,7 +221,7 @@ export const SCREEN_RENDER = {
   },
 
   admin() {
-    const tabs = [['conta', 'Contabilidad'], ['usuarios', 'Usuarios y permisos']];
+    const tabs = [['conta', 'Contabilidad'], ['usuarios', 'Usuarios y permisos'], ['transfer', 'Cobro por transferencia']];
     if (!ADMIN_TABS[ui.adminTab] || !tabs.some((t) => t[0] === ui.adminTab)) ui.adminTab = 'conta';
     return `<div class="stack"><div class="chips">${tabs.map(([id, l]) => chip(l, 'adminTab', { id }, ui.adminTab === id)).join('')}</div>${ADMIN_TABS[ui.adminTab]()}</div>`;
   },
@@ -339,6 +343,21 @@ export function estCard(t) {
 }
 
 export const ADMIN_TABS = {
+  transfer() {
+    const t = st().settings.transfer || {};
+    return `<div class="stack narrow">
+      <p class="muted">Estos datos se mandan por WhatsApp al cliente cuando eliges “Transferencia” al cobrar.</p>
+      <form class="card stack" data-form="transfer">
+        <div class="grid g2">${field('Banco', `<input class="input" name="banco" value="${esc(t.banco || '')}" placeholder="Ej. BBVA">`)}${field('A nombre de', `<input class="input" name="titular" value="${esc(t.titular || '')}" placeholder="Titular de la cuenta">`)}</div>
+        ${field('Número de tarjeta (16 dígitos)', `<input class="input" name="tarjeta" inputmode="numeric" autocomplete="off" value="${esc(grupos4(t.tarjeta))}" placeholder="0000 0000 0000 0000">`)}
+        ${field('CLABE interbancaria (18 dígitos, opcional)', `<input class="input" name="clabe" inputmode="numeric" autocomplete="off" value="${esc(grupos4(t.clabe))}" placeholder="000 000 0000000000 0">`)}
+        ${field('Mensaje de WhatsApp', `<textarea class="input" name="msg" rows="4">${esc(st().settings.msgTransfer || MSG_TRANSFER)}</textarea>`)}
+        <p class="hint">Usa {cliente}, {total}, {clinica} y {datos} (banco, titular, tarjeta y CLABE).</p>
+        <div class="row end">${t.tarjeta || t.clabe ? '<button class="link danger-t" type="button" data-action="borrarTransfer">Borrar datos</button><span class="grow"></span>' : ''}<button class="btn" type="submit">Guardar</button></div>
+      </form>
+      ${datosTransfer() ? `<div class="card stack sm"><small class="lbl">Así lo recibe el cliente</small><pre class="msg-prev">${esc(mensajeTransfer(450, 'Laura'))}</pre></div>` : ''}
+    </div>`;
+  },
   conta() {
     const d = datosMes(ui.mes);
     const maxR = Math.max(1, ...Object.values(d.rubros));

@@ -3,15 +3,16 @@ import { $, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, sha256
 import {
   st, ui, hooks, EDICIONES, esDueno, isAdmin, esVet, canAccess, pac, userBy, lineTotal, precioFinal, CATS, hasEst, hasHosp, internadosActivos,
   chip, field, openModal, refreshModal, closeModal, toast, confirmar, verFoto, vistaPrevia, imprimirPreview, descargarWord, aplicarTema, tema, pacOptions, pickImg,
-  telValido, terminales, METODOS, totalCobro, descEfectivo
+  telValido, terminales, METODOS, totalCobro, descEfectivo, mensajeTransfer, MSG_TRANSFER
 } from './core.js';
 import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
+import { tipoDe, aplicarEnPlan, recalcular, crearPlan, siguiente, plantillas, TIPOS_PLAN } from './planes.js';
 import { ticketHTML, ticketWA, recetaHTML, recetarioBlancoHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
 import { ventasFiltradas, rangoVentas } from './screens.js';
 import {
   modalPaciente, modalPacienteForm, modalTurno, modalConsulta, modalCita, modalProducto, modalProductoForm, modalServicioForm, modalInternado,
-  modalCambiarPin, modalCobro, cambioHTML, totalCanasta, modalResultadoVenta, modalVenta, modalPerfil, lineaDe, cargosHTML, consMasHTML
+  modalCambiarPin, modalCobro, cambioHTML, totalCanasta, modalResultadoVenta, modalVenta, modalPerfil, lineaDe, cargosHTML, consMasHTML, formAplicacionHTML, modalAsignarPlan, modalPlanPaciente, modalPlantilla, leerFilasPlan
 } from './modals.js';
 
 const { render, refresh, refreshPart } = { render: (...a) => hooks.render(...a), refresh: (...a) => hooks.refresh(...a), refreshPart: (...a) => hooks.refreshPart(...a) };
@@ -32,6 +33,46 @@ async function resolverImagenes(key) { const arr = ui.tmp[key] || []; const ids 
 
 const pesoPac = (id) => { const n = parseFloat(String((pac(id) || {}).peso || '').replace(',', '.')); return n > 0 ? n : 0; };
 const ponerPeso = (l, kg) => { if (!l.porKg || Number(l.kg) > 0 || !(kg > 0)) return; l.kg = String(kg); l.precio = Math.round(kg * l.porKg * 100) / 100; l.nombre = `${l.nombre.replace(/ \([\d.,]+ kg\)$/, '')} (${kg} kg)`; };
+
+// ───────── Vacunas y desparasitación: aplicar, ajustar el plan y agendar ─────────
+async function moverCitasPlan(pacienteId, dosis) {
+  for (const d of dosis) {
+    const c = st().all('citas').find((x) => x.pacienteId === pacienteId && x.planDosis === d.id && x.estado === 'Pendiente');
+    if (c && c.fecha !== d.fecha) { c.fecha = d.fecha; await st().put('citas', c); }
+  }
+}
+async function agendarDosis(pacienteId, nombre, fecha, tipo, dosisId) {
+  if (!fecha) return false;
+  const citas = st().all('citas').filter((x) => x.pacienteId === pacienteId && x.estado === 'Pendiente');
+  if (dosisId && citas.some((x) => x.planDosis === dosisId)) return true;
+  const misma = citas.find((x) => x.tipo === 'Vacuna' && x.fecha === fecha && !x.planDosis);
+  if (misma) { if (dosisId) { misma.planDosis = dosisId; if (!String(misma.motivo || '').toLowerCase().includes(nombre.toLowerCase())) misma.motivo = `${misma.motivo || ''} · ${nombre}`.replace(/^ · /, ''); await st().put('citas', misma); } return true; }
+  await st().put('citas', { id: uid(), pacienteId, fecha, hora: '10:00', tipo: 'Vacuna', motivo: (tipo === 'desp' ? 'Desparasitación: ' : 'Vacuna: ') + nombre, estado: 'Pendiente', ...(dosisId ? { planDosis: dosisId } : {}) });
+  return true;
+}
+// Registra una aplicación. Si el paciente tiene plan de ese tipo, marca la dosis y recorre las siguientes.
+export async function registrarAplicacion({ pacienteId, nombre, fecha = hoy(), tipo, lote = '', proxima = '', agendar = false }) {
+  const p = pac(pacienteId); if (!p) return {};
+  nombre = String(nombre || '').replace(/^Vacuna\s+/i, '').trim().replace(/^./, (m) => m.toUpperCase()) || 'Vacuna';
+  tipo = tipo || tipoDe(nombre);
+  const pl = p.planes && p.planes[tipo];
+  const r = pl ? aplicarEnPlan(pl, nombre, fecha, tipo) : null;
+  let prox = proxima; let proxNombre = ''; let dosisId = '';
+  if (r) {
+    // si el MVZ escribió otra fecha para la siguiente dosis, se respeta y se recorre el resto
+    if (r.siguiente && proxima && proxima !== r.siguiente.fecha) { r.siguiente.fecha = proxima; r.siguiente.fija = true; recalcular(pl); }
+    prox = r.siguiente ? r.siguiente.fecha : ''; proxNombre = r.siguiente ? r.siguiente.nombre : ''; dosisId = r.siguiente ? r.siguiente.id : '';
+    await st().put('pacientes', p);
+    await moverCitasPlan(p.id, pl.dosis.filter((d) => !d.aplicada));
+    // la cita que se había apartado para esta dosis ya quedó atendida
+    for (const c of st().all('citas').filter((x) => x.pacienteId === p.id && x.planDosis === r.dosis.id && x.estado === 'Pendiente')) { c.estado = 'Atendida'; await st().put('citas', c); }
+  }
+  await st().put('vacunas', { id: uid(), pacienteId: p.id, vacuna: nombre, tipo, fecha, proxima: prox || '', ...(proxNombre ? { proxNombre } : {}), lote: (lote || '').trim() });
+  await st().put('historial', { id: uid(), pacienteId: p.id, fecha, hora: ahoraHora(), tipo: tipo === 'desp' ? 'Desparasitación' : 'Vacuna', nota: `${nombre}${lote ? ' · lote ' + lote : ''}${prox ? ` · siguiente: ${proxNombre || nombre} el ${fmtFecha(prox)}` : ''}${r ? ' (plan ' + pl.titulo + ')' : ''}`, usuarioId: ui.user.id });
+  const agendada = agendar && prox ? await agendarDosis(p.id, proxNombre || nombre, prox, tipo, dosisId) : false;
+  return { proxima: prox, proxNombre, enPlan: !!r, agendada };
+}
+
 export const actions = {
   go: (d) => { ui.screen = d.id; if (window.matchMedia('(max-width: 760px)').matches && document.body.classList.contains('ui-lateral')) ui.menuOpen = false; closeModal(); render(); $('#main')?.scrollTo(0, 0); },
   toggleMenu: () => { ui.menuOpen = !ui.menuOpen; try { localStorage.setItem('patitavet:menu', ui.menuOpen ? '1' : '0'); } catch (e) { /* */ } $('.shell')?.classList.toggle('collapsed', !ui.menuOpen); const b = $('.side-top .icon-btn'); if (b) { b.setAttribute('aria-label', ui.menuOpen ? 'Ocultar menú' : 'Mostrar menú'); b.setAttribute('aria-expanded', ui.menuOpen); } },
@@ -67,8 +108,8 @@ export const actions = {
   recepVista: (d) => { ui.recep = d.v; ui.filtros.recep = ''; refreshModal(); setTimeout(() => document.querySelector('[data-filter=recep]')?.focus(), 50); },
   // consulta
   aConsulta: (d) => modalTurno(d.pac, d.tipo || 'Consulta', d.motivo || ''),
-  consToggle: (d) => { const c = ui.cons; const i = c.lineas.findIndex((l) => l.tipo === d.tipo && l.refId === d.id); if (i >= 0) c.lineas.splice(i, 1); else { const x = st().get(d.tipo === 'producto' ? 'productos' : 'servicios', d.id); if (x) c.lineas.push(lineaDe(d.tipo, x)); } pintarCargos(); },
-  consAdd: (d) => { const c = ui.cons; const l = c.lineas.find((x) => x.tipo === d.tipo && x.refId === d.id); if (l) l.q++; else { const x = st().get(d.tipo === 'producto' ? 'productos' : 'servicios', d.id); if (x) c.lineas.push(lineaDe(d.tipo, x)); } pintarCargos(); toast('Agregado a la consulta.'); },
+  consToggle: (d) => { const c = ui.cons; const i = c.lineas.findIndex((l) => l.tipo === d.tipo && l.refId === d.id); if (i >= 0) c.lineas.splice(i, 1); else { const x = st().get(d.tipo === 'producto' ? 'productos' : 'servicios', d.id); if (x) c.lineas.push(lineaDe(d.tipo, x, (st().get('turnos', c.turnoId) || {}).pacienteId)); } pintarCargos(); },
+  consAdd: (d) => { const c = ui.cons; const l = c.lineas.find((x) => x.tipo === d.tipo && x.refId === d.id); if (l) l.q++; else { const x = st().get(d.tipo === 'producto' ? 'productos' : 'servicios', d.id); if (x) c.lineas.push(lineaDe(d.tipo, x, (st().get('turnos', c.turnoId) || {}).pacienteId)); } pintarCargos(); toast('Agregado a la consulta.'); },
   consPanel: (d) => { ui.cons.panel = ui.cons.panel === d.p ? '' : d.p; pintarCargos(); if (ui.cons.panel === 'mas') setTimeout(() => document.querySelector('[data-cons-q]')?.focus(), 50); },
   consQ: (d) => { const l = ui.cons.lineas[Number(d.i)]; if (!l) return; l.q += Number(d.d); if (l.q <= 0) ui.cons.lineas.splice(Number(d.i), 1); pintarCargos(); },
   atender: async (d) => { marcarVisto([d.id]); const t = st().get('turnos', d.id); if (t.estado === 'espera') { t.estado = 'consulta'; t.vetId = ui.user.id; t.inicio = new Date().toISOString(); await st().put('turnos', t); refresh(); } modalConsulta(t.id); },
@@ -103,11 +144,11 @@ export const actions = {
       const p = st().get('productos', d.id);
       const l = ui.cart.find((x) => x.tipo === 'producto' && x.refId === p.id);
       if ((l ? l.q : 0) + 1 > p.stock) return toast(`Solo quedan ${p.stock} de ${p.nombre}.`);
-      if (l) l.q++; else ui.cart.push({ tipo: 'producto', refId: p.id, nombre: p.nombre, precio: precioFinal(p), q: 1, desc: 0, rubro: 'Productos', cat: p.cat, grupo: p.grupo });
+      if (l) l.q++; else ui.cart.push(lineaDe('producto', p, ui.ventaCliente));
     } else {
       const s = st().get('servicios', d.id);
       const l = !s.variable && !s.porKg && ui.cart.find((x) => x.tipo === 'servicio' && x.refId === s.id && !x.esteticaId && !x.cobroId);
-      if (l) l.q++; else { const n = lineaDe('servicio', s); ponerPeso(n, pesoPac(ui.ventaCliente)); ui.cart.push(n); }
+      if (l) l.q++; else { const n = lineaDe('servicio', s, ui.ventaCliente); ponerPeso(n, pesoPac(ui.ventaCliente)); ui.cart.push(n); }
     }
     guardarCarrito();
     if (d.close) { closeModal(); toast('Agregado a la canasta.'); }
@@ -177,9 +218,34 @@ export const actions = {
   toggleFidelidad: async (d) => { const f = st().get('fidelidad', d.id); f.activo = !f.activo; await st().put('fidelidad', f); refresh(); },
   toggleRecord: async (d) => { const r = { ...(st().settings.recordatorios || {}) }; r[d.k] = !r[d.k]; await st().setSettings({ recordatorios: r }); refresh(); },
   aplicarVacuna: (d) => {
-    const v = st().get('vacunas', d.id); const p = pac(v.pacienteId);
-    openModal(() => `<h2>Vacuna aplicada</h2><p class="muted">${esc(p.mascota)} · ${esc(v.vacuna)}</p><form data-form="vacuna" data-id="${p.id}" data-close="1" class="stack"><input type="hidden" name="vacuna" value="${esc(v.vacuna)}"><div class="grid g2">${field('Aplicada', `<input class="input" type="date" name="fecha" value="${hoy()}" required>`)}${field('Próxima', `<input class="input" type="date" name="proxima" value="${addDays(hoy(), String(v.vacuna).toLowerCase().includes('despar') ? 90 : 365)}">`)}</div><input class="input" name="lote" placeholder="Lote (opcional)" aria-label="Lote"><button class="btn" type="submit">Registrar</button></form>`);
+    let pid; let nombre; let tipo; let proxima = '';
+    if (String(d.id).startsWith('plan:')) { const [, a, b] = d.id.split(':'); pid = a; tipo = b; const sig = siguiente((pac(pid).planes || {})[tipo]); nombre = sig ? sig.nombre : ''; }
+    else { const v = st().get('vacunas', d.id); if (!v) return; pid = v.pacienteId; nombre = v.proxNombre || v.vacuna; tipo = v.tipo || tipoDe(v.vacuna); }
+    const p = pac(pid); if (!p) return;
+    openModal(() => `<h2>${tipo === 'desp' ? 'Desparasitación aplicada' : 'Vacuna aplicada'}</h2><p class="muted">${esc(p.mascota)} · ${esc(nombre)}</p>${formAplicacionHTML(p, { nombre, tipo, proxima, close: true })}`);
   },
+  asignarPlan: (d) => modalAsignarPlan(d.id, d.tipo),
+  editarPlanPac: (d) => modalPlanPaciente(d.id, d.tipo),
+  editarPlantilla: (d) => modalPlantilla(d.id),
+  planAgregarDosis: () => { leerFilasPlan(); const ed = ui.planEd; const u = ed.dosis[ed.dosis.length - 1]; ed.dosis.push(ed.modo === 'paciente' ? { id: uid(), nombre: u ? u.nombre : '', dias: 0, repite: 0, desde: '', fecha: u ? addDays(u.aplicada || u.fecha || hoy(), 21) : hoy(), aplicada: '', fija: true } : { nombre: u ? u.nombre : '', dias: 21, repite: 0 }); refreshModal(); },
+  planQuitarDosis: (d) => { leerFilasPlan(); const ed = ui.planEd; const k = Number(d.k); const quitada = ed.dosis[k]; ed.dosis.splice(k, 1); if (quitada && quitada.id) ed.dosis.forEach((x) => { if (x.desde === quitada.id) x.desde = quitada.desde || ''; }); if (!ed.dosis.length && ed.modo === 'plantilla') ed.dosis.push({ nombre: '', dias: 0, repite: 0 }); refreshModal(); },
+  quitarPlanPac: () => { const ed = ui.planEd; confirmar(`¿Quitar el plan de ${TIPOS_PLAN[ed.tipo].toLowerCase()}? El historial de aplicaciones se conserva.`, async () => {
+    const p = pac(ed.id); delete p.planes[ed.tipo]; await st().put('pacientes', p);
+    for (const c of st().all('citas').filter((x) => x.pacienteId === p.id && x.planDosis && x.estado === 'Pendiente' && /^Desparasitación/.test(x.motivo || '') === (ed.tipo === 'desp'))) { delete c.planDosis; await st().put('citas', c); }
+    ui.planEd = null; closeModal(); refresh(); modalPaciente(p.id); toast('Plan quitado.'); }, 'Quitar'); },
+  borrarPlantilla: () => { const ed = ui.planEd; confirmar(`¿Eliminar el plan “${ed.titulo}”? Los pacientes que ya lo tienen lo conservan.`, async () => { await st().setSettings({ planes: plantillas().filter((x) => x.id !== ed.id) }); ui.planEd = null; closeModal(); refresh(); toast('Plan eliminado.'); }, 'Eliminar'); },
+  enviarTransfer: () => {
+    const tel = String(ui.cobro && ui.cobro.waTel != null ? ui.cobro.waTel : ((pac(ui.ventaCliente) || {}).telefono || '')).replace(/\D/g, '');
+    const p = pac(ui.ventaCliente);
+    const texto = mensajeTransfer(totalCobro(totalCanasta(), 'Transferencia'), p ? p.dueno : '');
+    const url = tel.length === 10 ? waLink(tel, texto) : `https://wa.me/?text=${encodeURIComponent(texto)}`;
+    window.open(url, '_blank', 'noopener');
+    if (tel.length !== 10) toast('Elige el contacto en WhatsApp para mandarle los datos.');
+  },
+  copiarTransfer: async () => { const p = pac(ui.ventaCliente); const texto = mensajeTransfer(totalCobro(totalCanasta(), 'Transferencia'), p ? p.dueno : ''); try { await navigator.clipboard.writeText(texto); toast('Datos copiados.'); } catch (e) { toast('No se pudo copiar; mándalos por WhatsApp.', 'err'); } },
+  borrarTransfer: () => confirmar('¿Borrar los datos para transferencia?', async () => { await st().setSettings({ transfer: {} }); refresh(); toast('Datos borrados.'); }, 'Borrar'),
+  togglePlanAgendar: async () => { await st().setSettings({ planAgendar: st().settings.planAgendar === false }); refresh(); },
+
 
   // estética
   nuevoEstetica: (d) => {
@@ -266,7 +332,7 @@ export async function finalizarVenta() {
   const v = {
     id: uid(), fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id, pacienteId: ui.ventaCliente || '', pago: c.metodo,
     pagoDet: { metodo: c.metodo, recibido, cambio: c.metodo === 'Efectivo' ? Math.max(0, recibido - total) : 0, referencia: c.metodo === 'Efectivo' ? '' : (c.referencia || '').trim(), ultimos: c.metodo === 'Terminal' ? (c.ultimos || '').trim() : '', comprobante },
-    items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat, vacuna, proxima, agendada }) => ({ tipo, refId, nombre, rubro, q, precio: Number(precio) || 0, desc, cat: cat || '', ...(vacuna ? { vacuna: true, proxima: proxima || '', agendada: !!agendada } : {}) })),
+    items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat, vacuna, desp, proxima, agendada }) => ({ tipo, refId, nombre, rubro, q, precio: Number(precio) || 0, desc, cat: cat || '', ...(vacuna ? { vacuna: true, proxima: proxima || '', agendada: !!agendada } : {}), ...(desp ? { desp: true } : {}) })),
     subtotal, descuento: subtotal - total, total, ...(descEf ? { descEfectivo: descEf, descEfectivoPct: descEfectivo() } : {}), folioReceta: (c.folio || '').trim(), premios: []
   };
   if (c.termInfo) Object.assign(v.pagoDet, c.termInfo);
@@ -283,6 +349,12 @@ export async function finalizarVenta() {
       if (n) { p.sellos[f.id] = (p.sellos[f.id] || 0) + n; if (p.sellos[f.id] >= f.sellos) v.premios.push(`¡${p.mascota} ya tiene premio en su tarjeta de ${f.nombre}: ${f.premio}! Canjéalo en su ficha.`); }
     });
     await st().put('pacientes', p);
+    // vacunas o desparasitantes vendidos directo (sin pasar por consulta) quedan aplicados en el expediente
+    for (const [k, l] of lineas.entries()) {
+      if (l.cobroId || l.aplicada || !(l.vacuna || l.desp)) continue;
+      const r = await registrarAplicacion({ pacienteId: p.id, nombre: l.nombre, tipo: l.desp ? 'desp' : 'vacuna', proxima: l.proxima, agendar: !!l.agendar });
+      if (r.agendada && v.items[k]) v.items[k].agendada = true;
+    }
   }
   await st().put('ventas', v);
   ui.cart = []; ui.ventaCliente = ''; ui.cobro = null; guardarCarrito();
@@ -326,10 +398,9 @@ export const forms = {
     const lineas = (ui.cons && ui.cons.turnoId === t.id ? ui.cons.lineas : []).map((l) => ({ ...l }));
     lineas.forEach((l) => ponerPeso(l, pesoPac(p.id)));
     // vacunas aplicadas: quedan en el expediente y, si se pidió, se agenda la siguiente
-    for (const l of lineas.filter((x) => x.vacuna)) {
-      const nombre = l.nombre.replace(/^Vacuna\s*/i, '').replace(/^./, (m) => m.toUpperCase());
-      await st().put('vacunas', { id: uid(), pacienteId: p.id, vacuna: nombre, fecha: hoy(), proxima: l.proxima || '', lote: '' });
-      if (l.agendar && l.proxima) { await st().put('citas', { id: uid(), pacienteId: p.id, fecha: l.proxima, hora: '10:00', tipo: 'Vacuna', motivo: 'Refuerzo: ' + nombre, estado: 'Pendiente' }); l.agendada = true; }
+    for (const l of lineas.filter((x) => x.vacuna || x.desp)) {
+      const r = await registrarAplicacion({ pacienteId: p.id, nombre: l.nombre, tipo: l.desp ? 'desp' : 'vacuna', proxima: l.proxima, agendar: !!l.agendar });
+      l.aplicada = true; if (r.agendada) l.agendada = true;
     }
     if (lineas.length) await st().put('cobros', { id: uid(), pacienteId: p.id, items: lineas, origen: t.tipo === 'Seguimiento' ? 'Seguimiento' : 'Consulta', usuarioId: ui.user.id, estado: 'pendiente', creado: new Date().toISOString() });
     // seguimiento
@@ -352,9 +423,8 @@ export const forms = {
     toast('Agregado al historial.'); refreshModal();
   },
   async vacuna(f, form) {
-    await st().put('vacunas', { id: uid(), pacienteId: form.dataset.id, vacuna: f.vacuna.trim(), fecha: f.fecha, proxima: f.proxima || '', lote: (f.lote || '').trim() });
-    await st().put('historial', { id: uid(), pacienteId: form.dataset.id, fecha: f.fecha, hora: ahoraHora(), tipo: 'Vacuna', nota: `${f.vacuna}${f.lote ? ' · lote ' + f.lote : ''}${f.proxima ? ' · próxima ' + fmtFecha(f.proxima) : ''}`, usuarioId: ui.user.id });
-    toast('Vacuna registrada.');
+    const r = await registrarAplicacion({ pacienteId: form.dataset.id, nombre: f.vacuna, fecha: f.fecha, tipo: f.tipo, lote: f.lote, proxima: f.proxima, agendar: !!f.agendar });
+    toast(r.proxima ? `Registrada. Siguiente: ${r.proxNombre || f.vacuna} el ${fmtFecha(r.proxima)}${r.agendada ? ' (cita agendada)' : ''}.` : 'Registrada.');
     if (form.dataset.close) { closeModal(); refresh(); } else { refreshModal(); refresh(); }
   },
   async cita(f, form) {
@@ -390,7 +460,47 @@ export const forms = {
     v.cancelada = { fecha: hoy(), motivo: f.motivo.trim(), usuarioId: ui.user.id };
     await st().put('ventas', v); toast('Venta cancelada. El inventario se ajustó.'); closeModal(); refresh(); modalVenta(v.id);
   },
-  async msgVacuna(f) { await st().setSettings({ msgVacuna: f.msg }); toast('Mensaje guardado.'); },
+  async asignarPlan(f, form) {
+    const p = pac(form.dataset.id); const tipo = form.dataset.tipo; const t = plantillas().find((x) => x.id === f.plan); if (!p || !t) return;
+    p.planes = p.planes || {}; p.planes[tipo] = crearPlan(t, f.inicio || hoy()); await st().put('pacientes', p);
+    const s = siguiente(p.planes[tipo]);
+    if (f.agendar && s) await agendarDosis(p.id, s.nombre, s.fecha < hoy() ? hoy() : s.fecha, tipo, s.id);
+    toast(`Plan ${t.titulo} asignado.${s ? ` Primera dosis: ${s.nombre} el ${fmtFecha(s.fecha)}.` : ''}`); modalPaciente(p.id); refresh();
+  },
+  async planPaciente() {
+    leerFilasPlan(); const ed = ui.planEd; const p = pac(ed.id); const pl = p.planes[ed.tipo];
+    const previas = Object.fromEntries(pl.dosis.map((d) => [d.id, d]));
+    const dosis = ed.dosis.filter((d) => String(d.nombre || '').trim()).map((d) => {
+      const o = previas[d.id]; const nueva = { ...d, nombre: d.nombre.trim(), repite: Number(d.repite) || 0, aplicada: d.aplicada || '' };
+      // si el MVZ movió la fecha a mano, se queda fija; las que dependen de ella se recorren
+      if (!o || (o.fecha !== d.fecha && !d.aplicada)) nueva.fija = true;
+      return nueva;
+    });
+    if (dosis.some((d) => !d.aplicada && !d.fecha)) return toast('Cada dosis pendiente necesita fecha.', 'err');
+    pl.dosis = dosis; recalcular(pl); await st().put('pacientes', p);
+    await moverCitasPlan(p.id, pl.dosis.filter((d) => !d.aplicada));
+    const s = siguiente(pl);
+    if (s && st().settings.planAgendar !== false) await agendarDosis(p.id, s.nombre, s.fecha < hoy() ? hoy() : s.fecha, ed.tipo, s.id);
+    ui.planEd = null; toast('Plan actualizado.'); modalPaciente(p.id); refresh();
+  },
+  async plantilla() {
+    leerFilasPlan(); const ed = ui.planEd;
+    const titulo = String(ed.titulo || '').trim(); if (!titulo) return toast('Ponle nombre al plan.', 'err');
+    const dosis = ed.dosis.filter((d) => String(d.nombre || '').trim()).map((d) => ({ nombre: d.nombre.trim(), dias: Math.max(0, Number(d.dias) || 0), repite: Math.max(0, Number(d.repite) || 0) }));
+    if (!dosis.length) return toast('Agrega al menos una dosis.', 'err');
+    const pl = { id: ed.id || 'pl-' + uid().slice(0, 8), titulo, sub: (ed.sub || '').trim(), tipo: ed.tipo === 'desp' ? 'desp' : 'vacuna', especie: ed.especie || '', dosis };
+    const lista = plantillas().slice(); const k = lista.findIndex((x) => x.id === pl.id); if (k >= 0) lista[k] = pl; else lista.push(pl);
+    await st().setSettings({ planes: lista }); ui.planEd = null; closeModal(); refresh(); toast('Plan guardado.');
+  },
+  async transfer(f) {
+    const tarjeta = String(f.tarjeta || '').replace(/\D/g, ''); const clabe = String(f.clabe || '').replace(/\D/g, '');
+    if (tarjeta && tarjeta.length !== 16) return toast('La tarjeta debe tener 16 dígitos.', 'err');
+    if (clabe && clabe.length !== 18) return toast('La CLABE debe tener 18 dígitos.', 'err');
+    if (!tarjeta && !clabe) return toast('Escribe la tarjeta o la CLABE.', 'err');
+    await st().setSettings({ transfer: { banco: (f.banco || '').trim(), titular: (f.titular || '').trim(), tarjeta, clabe }, msgTransfer: f.msg || MSG_TRANSFER });
+    toast('Datos de transferencia guardados.'); refresh();
+  },
+  async msgVacuna(f) { await st().setSettings({ msgVacuna: f.msg, ...(f.msgDesp !== undefined ? { msgDesp: f.msgDesp } : {}) }); toast('Mensajes guardados.'); },
   async campana(f) { await st().setSettings({ campana: f.msg }); toast('Campaña guardada.'); refresh(); },
   async entrada(f, form) {
     const p = st().get('productos', form.dataset.id); const q = Number(f.q);
@@ -401,7 +511,7 @@ export const forms = {
   async producto(f, form) {
     const id = form.dataset.id;
     const p = id ? st().get('productos', id) : { id: uid() };
-    Object.assign(p, { nombre: f.nombre.trim(), cat: f.cat, grupo: f.grupo, precio: Number(f.precio), costo: Number(f.costo || 0), stock: Number(f.stock), minimo: Number(f.minimo || 0), desc: Math.min(90, Number(f.desc || 0)), activo: !!f.activo });
+    Object.assign(p, { nombre: f.nombre.trim(), cat: f.cat, grupo: f.grupo, precio: Number(f.precio), costo: Number(f.costo || 0), stock: Number(f.stock), minimo: Number(f.minimo || 0), desc: Math.min(90, Number(f.desc || 0)), activo: !!f.activo, desparasitante: !!f.desparasitante });
     p.foto = await resolverImagen('foto', p.foto);
     await st().put('productos', p); sincronizarPrecios(p); toast('Producto guardado.'); closeModal(); refresh();
   },

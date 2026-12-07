@@ -3,9 +3,10 @@ import { esc, money, hoy, addDays, diffDays, fmtFecha, waLink, patita, icon } fr
 import {
   st, ui, hasEst, esDueno, isAdmin, esVet, canAccess, pac, pacTxt, userBy, byHora, lineTotal, precioFinal, CATS, jaulaNombre, ROLES,
   img, avatar, avatarPac, chip, toggleBtn, pacOptions, field, pickImg, openModal, telInput, METODOS, metodoNombre, terminales, serviciosVisibles,
-  totalCobro, descEfectivo, rubros, enHorario
+  totalCobro, descEfectivo, rubros, enHorario, datosTransfer, datosTransferTexto
 } from './core.js';
 import { ticketWA } from './docs.js';
+import { planPacienteHTML, tipoDe, ajustarLineaPlan, plantillas, TIPOS_PLAN, siguiente } from './planes.js';
 
 // ───────── Paciente ─────────
 export function modalPaciente(id) {
@@ -35,9 +36,10 @@ export function modalPaciente(id) {
         <div class="stack sm"><h3>Historial</h3>
           ${esVet() ? `<form data-form="nota" data-id="${p.id}" class="stack sm"><div class="row"><select class="input w-auto" name="tipo"><option>Nota</option><option>Consulta</option><option>Cirugía</option><option>Estudio</option></select><input class="input" type="date" name="fecha" value="${hoy()}" aria-label="Fecha"></div><textarea class="input" name="nota" rows="2" placeholder="Hallazgos, estudios, tratamiento…" required></textarea>${pickImg('nota', 'Agregar fotos', '', true)}<button class="btn sm" type="submit">Agregar al historial</button></form>` : ''}
           ${hist.length ? hist.slice(0, 10).map((x) => `<div class="hist"><small class="lbl">${fmtFecha(x.fecha)} · ${esc(x.tipo)} · ${esc((userBy(x.usuarioId) || {}).nombre || '')}</small><p>${esc(x.nota)}</p>${(x.imagenes || []).length ? `<div class="thumbs">${x.imagenes.map((iid) => `<button data-action="verFoto" data-id="${iid}" aria-label="Ver foto">${img(iid, 'Foto del historial')}</button>`).join('')}</div>` : ''}</div>`).join('') : '<p class="hint">Sin historial todavía.</p>'}</div>
-        <div class="stack sm"><h3>Vacunas</h3>
-          ${esVet() ? `<form data-form="vacuna" data-id="${p.id}" class="stack sm"><input class="input" name="vacuna" list="dl-vacunas" placeholder="Vacuna" required aria-label="Vacuna"><datalist id="dl-vacunas"><option>Antirrábica</option><option>Polivalente</option><option>Parvovirus</option><option>Triple felina</option><option>Leucemia felina</option><option>Bordetella</option><option>Desparasitación</option></datalist><div class="grid g2">${field('Aplicada', `<input class="input" type="date" name="fecha" value="${hoy()}" required>`)}${field('Próxima', `<input class="input" type="date" name="proxima" value="${addDays(hoy(), 365)}">`)}</div><input class="input" name="lote" placeholder="Lote (opcional)" aria-label="Lote"><button class="btn sm" type="submit">Registrar vacuna</button></form>` : ''}
-          ${vacs.length ? vacs.map((v) => `<div class="hist"><strong>${esc(v.vacuna)}</strong><small class="block muted">Aplicada ${fmtFecha(v.fecha)}${v.proxima ? ' · próxima ' + fmtFecha(v.proxima) : ''}${v.lote ? ' · lote ' + esc(v.lote) : ''}</small></div>`).join('') : '<p class="hint">Sin vacunas registradas.</p>'}</div>
+        <div class="stack sm"><h3>Vacunas y desparasitación</h3>
+          ${planPacienteHTML(p, 'vacuna', esVet())}${planPacienteHTML(p, 'desp', esVet())}
+          ${esVet() ? formAplicacionHTML(p) : ''}
+          ${vacs.length ? vacs.map((v) => `<div class="hist"><strong>${esc(v.vacuna)}</strong>${(v.tipo || tipoDe(v.vacuna)) === 'desp' ? ' <span class="badge warm">Desparasitación</span>' : ''}<small class="block muted">Aplicada ${fmtFecha(v.fecha)}${v.proxima ? ' · próxima ' + (v.proxNombre && v.proxNombre !== v.vacuna ? esc(v.proxNombre) + ' ' : '') + fmtFecha(v.proxima) : ''}${v.lote ? ' · lote ' + esc(v.lote) : ''}</small></div>`).join('') : '<p class="hint">Sin vacunas registradas.</p>'}</div>
       </div>
       ${isAdmin() ? `<button class="link danger-t self-start" data-action="borrarPaciente" data-id="${p.id}">Eliminar paciente</button>` : ''}`;
   }, 'wide');
@@ -83,7 +85,7 @@ export function modalConsulta(turnoId) {
   const activos = st().all('servicios').filter((x) => x.activo !== false);
   const base = (t.tipo === 'Seguimiento' && activos.find((x) => x.id === 's-revision')) || (t.tipo === 'Urgencia' && activos.find((x) => x.rubro === 'Consultas' && /urgenc/i.test(x.nombre)))
     || activos.find((x) => x.rubro === 'Consultas' && enHorario(x, t.llegada ? new Date(t.llegada) : new Date())) || activos.find((x) => x.id === 's-consulta') || activos.find((x) => x.rubro === 'Consultas');
-  ui.cons = { turnoId, panel: '', q: '', lineas: c.lineas ? c.lineas.map((l) => ({ ...l })) : base ? [lineaDe('servicio', base)] : [] };
+  ui.cons = { turnoId, panel: '', q: '', lineas: c.lineas ? c.lineas.map((l) => ({ ...l })) : base ? [lineaDe('servicio', base, t.pacienteId)] : [] };
   const seg = p.seguimiento || {};
   openModal(() => `<div class="m-head">${avatarPac(p, 'xl teal')}<div><h2>Consulta · ${esc(p.mascota)}</h2><p class="muted"><span class="badge ${t.tipo === 'Seguimiento' ? 'teal' : 'warm'}">${esc(t.tipo || 'Consulta')}</span> Llegó ${new Date(t.llegada).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })} · registró ${esc((userBy(t.creadoPor) || {}).nombre || 'recepción')}</p></div></div>
     <form data-form="consulta" data-id="${t.id}" class="stack">
@@ -111,12 +113,13 @@ export function modalConsulta(turnoId) {
     </form>`, 'wide');
 }
 // Línea de cobro a partir de un servicio o producto
-export function lineaDe(tipo, x) {
+export function lineaDe(tipo, x, pacienteId) {
   const l = tipo === 'producto'
     ? { key: 'p-' + x.id, tipo, refId: x.id, nombre: x.nombre, precio: precioFinal(x), q: 1, desc: 0, rubro: 'Productos', cat: x.cat, grupo: x.grupo || '' }
     : { key: 's-' + x.id, tipo, refId: x.id, nombre: x.nombre, precio: x.precio, q: 1, desc: 0, rubro: x.rubro, ...(x.variable ? { variable: true } : {}), ...(x.porKg ? { porKg: Number(x.porKg), kg: '' } : {}) };
-  if (tipo === 'servicio' && x.rubro === 'Vacunas') { l.vacuna = true; l.proxima = addDays(hoy(), /parvo|cachorro|puppy/i.test(x.nombre) ? 21 : 365); l.agendar = true; }
-  return l;
+  if (tipo === 'servicio' && x.rubro === 'Vacunas') { l.vacuna = true; l.proxima = addDays(hoy(), /parvo|cachorro|puppy/i.test(x.nombre) ? 21 : 365); l.agendar = st().settings.planAgendar !== false; }
+  else if (x.desparasitante || tipoDe(x.nombre) === 'desp') { l.desp = true; l.proxima = addDays(hoy(), 90); l.agendar = st().settings.planAgendar !== false; }
+  return pacienteId ? ajustarLineaPlan(l, pacienteId) : l;
 }
 export function cargosHTML() {
   const c = ui.cons; if (!c) return '';
@@ -128,9 +131,9 @@ export function cargosHTML() {
     <div class="row wrap"><button type="button" class="btn ${c.panel === 'vac' ? '' : 'ghost'}" data-action="consPanel" data-p="vac" aria-expanded="${c.panel === 'vac'}">${patita(c.panel === 'vac' ? '#FFFFFF' : '#0F766E', c.panel === 'vac' ? '#0F766E' : '#FFFFFF', 22)} Vacunación</button><button type="button" class="btn ${c.panel === 'mas' ? '' : 'ghost'}" data-action="consPanel" data-p="mas" aria-expanded="${c.panel === 'mas'}">${icon.plus} Agregar servicio o producto</button></div>
     ${c.panel === 'vac' ? `<div class="sub-panel zoom-sm">${vacunas.length ? vacunas.map((v) => `<div class="row"><span class="grow"><strong>${esc(v.nombre)}</strong></span><b class="teal-t">${money(v.precio)}</b><button type="button" class="btn sm ${tiene('servicio', v.id) ? 'warm' : ''}" data-action="consToggle" data-tipo="servicio" data-id="${v.id}">${tiene('servicio', v.id) ? 'Quitar' : 'Aplicar'}</button></div>`).join('') : '<p class="hint">No hay vacunas en el catálogo. Agrégalas en Venta › Servicios y precios con el rubro “Vacunas”.</p>'}</div>` : ''}
     ${c.panel === 'mas' ? `<div class="sub-panel zoom-sm"><label class="search">${icon.search}<input type="search" data-cons-q placeholder="Busca servicio o producto" value="${esc(c.q)}" aria-label="Buscar servicio o producto"></label><div id="part-consmas">${consMasHTML()}</div></div>` : ''}
-    ${c.lineas.length ? `<div class="stack sm">${c.lineas.map((l, i) => `<div class="cons-linea"><div class="row"><span class="grow"><strong>${esc(l.nombre)}</strong><small class="muted block">${l.vacuna ? 'Vacuna' : l.tipo === 'producto' ? 'Producto' : 'Servicio'} · ${money(l.precio)}</small></span><button type="button" class="link sm" data-action="editarPrecioLinea" data-k="${'cons:' + i}">Precio</button><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="-1" aria-label="Quitar uno">−</button><b class="qty">${l.q}</b><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="1" aria-label="Agregar uno">+</button></div>
+    ${c.lineas.length ? `<div class="stack sm">${c.lineas.map((l, i) => `<div class="cons-linea"><div class="row"><span class="grow"><strong>${esc(l.nombre)}</strong><small class="muted block">${l.vacuna ? 'Vacuna' : l.desp ? 'Desparasitación' : l.tipo === 'producto' ? 'Producto' : 'Servicio'} · ${money(l.precio)}</small></span><button type="button" class="link sm" data-action="editarPrecioLinea" data-k="${'cons:' + i}">Precio</button><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="-1" aria-label="Quitar uno">−</button><b class="qty">${l.q}</b><button type="button" class="round" data-action="consQ" data-i="${i}" data-d="1" aria-label="Agregar uno">+</button></div>
       ${lineaPrecioHTML(l, 'cons:' + i)}
-      ${l.vacuna ? `<div class="row wrap"><label class="field"><span>Próxima aplicación</span><input class="input w-auto" type="date" value="${esc(l.proxima || '')}" data-cons-prox="${i}"></label><label class="check"><input type="checkbox" ${l.agendar ? 'checked' : ''} data-cons-agendar="${i}"><span>Agendar cita</span></label></div>` : ''}</div>`).join('')}
+      ${l.vacuna || l.desp ? `<div class="row wrap"><label class="field"><span>${l.enPlan ? `Siguiente del plan${l.proxNombre ? ': ' + esc(l.proxNombre) : ''}` : 'Próxima aplicación'}</span><input class="input w-auto" type="date" value="${esc(l.proxima || '')}" data-cons-prox="${i}"></label><label class="check"><input type="checkbox" ${l.agendar ? 'checked' : ''} data-cons-agendar="${i}"><span>Agendar cita</span></label></div>` : ''}</div>`).join('')}
       <div class="sum total"><span>Total a cobrar en caja</span><b>${money(total)}</b></div></div>` : '<p class="hint">Sin cargos: no se mandará nada a caja.</p>'}`;
 }
 export function consMasHTML() {
@@ -174,6 +177,7 @@ export function modalProductoForm(id) {
     ${field('Existencia', `<input class="input" type="number" min="0" name="stock" required value="${p.stock}">`)}${field('Mínimo (alerta)', `<input class="input" type="number" min="0" name="minimo" value="${p.minimo}">`)}
     ${field('Descuento %', `<input class="input" type="number" min="0" max="90" name="desc" value="${p.desc || 0}">`)}</div>
     <label class="check"><input type="checkbox" name="activo" ${p.activo !== false ? 'checked' : ''}><span>Producto activo (se muestra en Venta)</span></label>
+    <label class="check"><input type="checkbox" name="desparasitante" ${p.desparasitante ? 'checked' : ''}><span>Es desparasitante: al venderlo o aplicarlo cuenta en el plan de desparasitación del paciente</span></label>
     <div class="row end"><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Guardar</button></div></form>`);
 }
 export function modalServicioForm(id) {
@@ -244,7 +248,11 @@ export function modalCobro() {
         <div class="chips">${['Débito', 'Crédito'].map((x) => chip(x, 'cobroTarjeta', { v: x }, c.tarjetaTipo === x)).join('')}</div>
         <div class="grid g2">${field('Últimos 4 dígitos', `<input class="input" inputmode="numeric" maxlength="4" value="${esc(c.ultimos)}" data-cobro="ultimos" data-solo-num="4">`)}${field('Número de autorización', `<input class="input" value="${esc(c.referencia)}" data-cobro="referencia">`)}</div>
         <p class="hint">Cobra ${money(totalPago)} en la terminal. Comisión aproximada: ${money(total * (Number(term.comision) || 0) / 100)} (${term.comision}%).</p>`; })() : ''}
-      ${c.metodo === 'Transferencia' ? `${field('Referencia o clave de rastreo', `<input class="input" value="${esc(c.referencia)}" data-cobro="referencia">`)}
+      ${c.metodo === 'Transferencia' ? `${datosTransfer() ? `<div class="box stack sm transfer-box"><small class="lbl">Datos para transferir</small><pre class="msg-prev">${esc(datosTransferTexto())}</pre>
+          <div class="row wrap">${field('WhatsApp del cliente', `<input class="input" inputmode="numeric" maxlength="10" data-solo-num="10" data-cobro="waTel" value="${esc(c.waTel ?? ((pac(ui.ventaCliente) || {}).telefono || ''))}" placeholder="10 dígitos">`)}</div>
+          <div class="row wrap"><button type="button" class="btn sm wa" data-action="enviarTransfer">${icon.wa} Enviar datos por WhatsApp</button><button type="button" class="btn sm ghost" data-action="copiarTransfer">Copiar datos</button></div></div>`
+        : isAdmin() ? '<p class="hint">Agrega el número de tarjeta en Administración › Cobro por transferencia para enviarlo por WhatsApp.</p>' : ''}
+        ${field('Referencia o clave de rastreo', `<input class="input" value="${esc(c.referencia)}" data-cobro="referencia">`)}
         ${field('Comprobante de la transferencia', pickImg('comprobante', 'Foto del comprobante'))}
         <p class="hint">El comprobante queda guardado en la venta. Después solo el dueño lo puede cambiar.</p>` : ''}
       ${conReceta ? field('Folio de receta (NOM-064) *', `<input class="input" value="${esc(c.folio)}" data-cobro="folio" placeholder="Obligatorio por llevar medicamento con receta">`) : ''}
@@ -318,4 +326,67 @@ export function lineaPrecioHTML(l, k) {
   if (!abierto) return '';
   return `<div class="row wrap linea-precio">${l.porKg ? `<label class="field"><span>Peso (kg) × ${money(l.porKg)}</span><input class="input w-auto" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(l.kg || '')}" data-linea-kg="${k}" placeholder="kg"></label>` : ''}
     <label class="field"><span>${l.variable ? 'Precio (variable)' : 'Precio'}</span><input class="input w-auto" type="number" step="0.01" min="0" inputmode="decimal" value="${l.precio}" data-linea-precio="${k}"></label></div>`;
+}
+
+// Registrar una vacuna o desparasitación aplicada (en el expediente o desde Vacunas)
+export function formAplicacionHTML(p, pre = {}) {
+  const nombres = [...new Set(st().all('servicios').filter((x) => x.rubro === 'Vacunas' && x.activo !== false).map((x) => x.nombre.replace(/^Vacuna\s+/i, ''))
+    .concat(plantillas().flatMap((pl) => pl.dosis.map((d) => d.nombre)), ['Desparasitación']))];
+  const tipo = pre.tipo || 'vacuna';
+  return `<form data-form="vacuna" data-id="${p.id}" ${pre.close ? 'data-close="1"' : ''} class="stack sm">
+    <div class="grid g2">${field('Tipo', `<select class="input" name="tipo">${Object.entries(TIPOS_PLAN).map(([k, n]) => `<option value="${k}" ${k === tipo ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}${field('Producto o vacuna', `<input class="input" name="vacuna" list="dl-vacunas" required value="${esc(pre.nombre || '')}" placeholder="Ej. Séxtuple, Desparasitación"><datalist id="dl-vacunas">${nombres.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`)}</div>
+    <div class="grid g2">${field('Aplicada', `<input class="input" type="date" name="fecha" value="${hoy()}" required>`)}${field('Próxima (si no tiene plan)', `<input class="input" type="date" name="proxima" value="${pre.proxima || ''}">`)}</div>
+    <input class="input" name="lote" placeholder="Lote (opcional)" aria-label="Lote">
+    <label class="check"><input type="checkbox" name="agendar" ${st().settings.planAgendar !== false ? 'checked' : ''}><span>Agendar la siguiente dosis</span></label>
+    <p class="hint">Si el paciente tiene plan, la siguiente fecha se calcula sola y las demás dosis se recorren.</p>
+    <button class="btn sm" type="submit">Registrar aplicación</button></form>`;
+}
+
+// Asignar un plan al paciente
+export function modalAsignarPlan(pid, tipo) {
+  const p = pac(pid);
+  const pls = plantillas().filter((pl) => (pl.tipo || 'vacuna') === tipo).sort((a, b) => (b.especie === p.especie) - (a.especie === p.especie));
+  openModal(() => `<h2>Plan de ${TIPOS_PLAN[tipo].toLowerCase()}</h2><p class="muted">${esc(p.mascota)} · ${esc(p.especie || '')}${p.edad ? ' · ' + esc(p.edad) : ''}</p>
+    ${pls.length ? `<form data-form="asignarPlan" data-id="${p.id}" data-tipo="${tipo}" class="stack">
+      ${field('Plan', `<select class="input" name="plan">${pls.map((pl) => `<option value="${esc(pl.id)}">${esc(pl.titulo)}${pl.especie ? ' (' + esc(pl.especie) + ')' : ''} · ${pl.dosis.length} dosis</option>`).join('')}</select>`)}
+      ${field('Fecha de la primera dosis', `<input class="input" type="date" name="inicio" value="${hoy()}" required>`)}
+      <label class="check"><input type="checkbox" name="agendar" ${st().settings.planAgendar !== false ? 'checked' : ''}><span>Agendar la primera dosis pendiente</span></label>
+      <p class="hint">Después puedes mover fechas, quitar o agregar dosis desde “Editar”.</p>
+      <div class="row end"><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Asignar plan</button></div></form>` : `<p class="hint">No hay planes de ${TIPOS_PLAN[tipo].toLowerCase()}. Créalos en Vacunas.</p>`}`);
+}
+
+// Editor de filas de dosis (plan del paciente o plantilla). ui.planEd = { modo, id, tipo, titulo, ..., dosis: [...] }
+function filasDosisHTML(ed) {
+  const pac_ = ed.modo === 'paciente';
+  return `<div class="dosis-ed">${ed.dosis.map((d, k) => `<div class="dosis-fila ${d.aplicada ? 'hecha' : ''}" data-k="${k}">
+      <input class="input" data-ed="nombre" value="${esc(d.nombre)}" placeholder="Vacuna o producto" aria-label="Dosis ${k + 1}">
+      ${pac_ ? `<label class="field"><span>Fecha</span><input class="input" type="date" data-ed="fecha" value="${esc(d.fecha || '')}"></label><label class="field"><span>Aplicada</span><input class="input" type="date" data-ed="aplicada" value="${esc(d.aplicada || '')}"></label>`
+        : `<label class="field"><span>${k === 0 ? 'Día' : 'Días después'}</span><input class="input" type="number" min="0" data-ed="dias" value="${Number(d.dias) || 0}"></label>`}
+      <label class="field"><span>Refuerzo cada (días)</span><input class="input" type="number" min="0" data-ed="repite" value="${Number(d.repite) || 0}"></label>
+      <button type="button" class="round" data-action="planQuitarDosis" data-k="${k}" aria-label="Quitar dosis">×</button></div>`).join('')}</div>
+    <button type="button" class="btn sm ghost self-start" data-action="planAgregarDosis">+ Agregar dosis</button>`;
+}
+export function leerFilasPlan() {
+  const ed = ui.planEd; if (!ed) return;
+  document.querySelectorAll('.dosis-fila').forEach((row) => { const d = ed.dosis[Number(row.dataset.k)]; if (!d) return; row.querySelectorAll('[data-ed]').forEach((inp) => { const k = inp.dataset.ed; d[k] = ['dias', 'repite'].includes(k) ? Number(inp.value) || 0 : inp.value; }); });
+  ['titulo', 'sub', 'especie', 'tipo'].forEach((k) => { const el = document.querySelector(`[data-ed-top="${k}"]`); if (el) ed[k] = el.value; });
+}
+export function modalPlanPaciente(pid, tipo) {
+  const p = pac(pid); const pl = p.planes[tipo];
+  ui.planEd = { modo: 'paciente', id: pid, tipo, titulo: pl.titulo, dosis: JSON.parse(JSON.stringify(pl.dosis)).sort((a, b) => ((a.aplicada || a.fecha) || '').localeCompare((b.aplicada || b.fecha) || '')) };
+  openModal(() => `<h2>${esc(TIPOS_PLAN[tipo])} · ${esc(p.mascota)}</h2><p class="muted">Plan ${esc(ui.planEd.titulo)}. Cambia fechas, marca dosis aplicadas o agrega refuerzos.</p>
+    <form data-form="planPaciente" class="stack">${filasDosisHTML(ui.planEd)}
+      <p class="hint">Al guardar se mueven las citas pendientes de estas dosis a su nueva fecha.</p>
+      <div class="row end"><button class="link danger-t" type="button" data-action="quitarPlanPac">Quitar plan</button><span class="grow"></span><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Guardar</button></div></form>`, 'wide');
+}
+export function modalPlantilla(id) {
+  const base = id ? plantillas().find((x) => x.id === id) : { titulo: '', sub: '', tipo: 'vacuna', especie: '', dosis: [{ nombre: '', dias: 0, repite: 0 }] };
+  ui.planEd = { modo: 'plantilla', id: id || '', ...JSON.parse(JSON.stringify(base)) };
+  openModal(() => { const ed = ui.planEd; return `<h2>${id ? 'Editar plan' : 'Nuevo plan'}</h2>
+    <form data-form="plantilla" class="stack">
+      <div class="grid g2">${field('Nombre del plan', `<input class="input" data-ed-top="titulo" name="titulo" required value="${esc(ed.titulo)}" placeholder="Ej. Cachorro">`)}${field('Descripción', `<input class="input" data-ed-top="sub" value="${esc(ed.sub || '')}" placeholder="Ej. Perro desde 6 semanas">`)}</div>
+      <div class="grid g2">${field('Tipo', `<select class="input" data-ed-top="tipo">${Object.entries(TIPOS_PLAN).map(([k, n]) => `<option value="${k}" ${ed.tipo === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}${field('Especie', `<select class="input" data-ed-top="especie">${['', 'Perro', 'Gato', 'Ave', 'Otro'].map((e) => `<option value="${e}" ${ed.especie === e ? 'selected' : ''}>${e || 'Todas'}</option>`).join('')}</select>`)}</div>
+      ${filasDosisHTML(ed)}
+      <p class="hint">“Días después” se cuenta desde la dosis anterior. “Refuerzo” repite esa dosis cada cierto tiempo (365 = cada año, 90 = cada 3 meses). Los pacientes que ya tienen este plan no cambian.</p>
+      <div class="row end">${id ? '<button class="link danger-t" type="button" data-action="borrarPlantilla">Eliminar plan</button>' : ''}<span class="grow"></span><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Guardar plan</button></div></form>`; }, 'wide');
 }

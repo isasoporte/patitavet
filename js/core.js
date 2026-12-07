@@ -1,5 +1,5 @@
 // Estado compartido, permisos, ayudantes de interfaz, modales, vista previa y temas.
-import { $, esc, hoy, diffDays, patita, icon, mezclar, download } from './util.js';
+import { $, esc, hoy, diffDays, patita, icon, mezclar, download, money } from './util.js';
 import { SETTINGS_BASE } from './store.js';
 
 export const S = { store: null };
@@ -71,17 +71,6 @@ export const turnosHoy = () => st().all('turnos').filter((t) => t.fecha === hoy(
 export const cobrosPendientes = () => st().all('cobros').filter((c) => c.estado === 'pendiente');
 export const ventasValidas = () => st().all('ventas').filter((v) => !v.cancelada);
 
-export function vacunasPendientes() {
-  const ult = {};
-  st().all('vacunas').forEach((v) => {
-    const k = v.pacienteId + '|' + String(v.vacuna).toLowerCase();
-    if (!ult[k] || (v.fecha || '') > (ult[k].fecha || '')) ult[k] = v;
-  });
-  const r = st().settings.recordatorios || {};
-  return Object.values(ult).filter((v) => v.proxima && pac(v.pacienteId)).map((v) => ({ ...v, dias: diffDays(v.proxima, hoy()) }))
-    .filter((v) => (v.dias < 0 && r.tarde && v.dias >= -60) || (v.dias === 0 && r.dia) || (v.dias === 1 && (r.a1 || r.a7)) || (v.dias > 1 && v.dias <= 7 && r.a7))
-    .sort((a, b) => a.dias - b.dias);
-}
 export const estadoVac = (d) => (d < 0 ? `Vencida hace ${-d} día${d === -1 ? '' : 's'}` : d === 0 ? 'Vence hoy' : d === 1 ? 'Vence mañana' : `En ${d} días`);
 export function proximaDosis(i) {
   const hechas = new Set(i.aplicaciones.filter((a) => a.fecha === hoy()).map((a) => a.tratId));
@@ -250,3 +239,16 @@ export function aplicarTema(t = tema()) {
   }
 }
 export const interfazActual = () => (INTERFACES[tema().interfaz] ? tema().interfaz : 'lateral');
+
+// ───────── Datos para cobro por transferencia ─────────
+export const MSG_TRANSFER = 'Hola {cliente}, para pagar {total} a {clinica} por transferencia:\n\n{datos}\n\nCuando la hagas, mándanos tu comprobante por aquí. ¡Gracias!';
+export const grupos4 = (n) => String(n || '').replace(/\D/g, '').replace(/(\d{4})(?=\d)/g, '$1 ');
+export function datosTransfer() { const t = st().settings.transfer || {}; return (t.tarjeta || t.clabe) ? t : null; }
+export function datosTransferTexto() {
+  const t = datosTransfer(); if (!t) return '';
+  return [t.banco && `Banco: ${t.banco}`, t.titular && `A nombre de: ${t.titular}`, t.tarjeta && `Tarjeta: ${grupos4(t.tarjeta)}`, t.clabe && `CLABE: ${grupos4(t.clabe)}`].filter(Boolean).join('\n');
+}
+export function mensajeTransfer(total, cliente = '') {
+  const s = st().settings;
+  return fill(s.msgTransfer || MSG_TRANSFER, { cliente: cliente || '', total: money(total), clinica: s.clinica, datos: datosTransferTexto() }).replace(/^Hola ,/, 'Hola,');
+}
