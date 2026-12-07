@@ -4,7 +4,7 @@ import { esc, money, hoy, addDays, diffDays, fmtFecha, fmtMes, fmtFechaLarga, in
 import {
   st, ui, EDICIONES, ROLES, SCREENS, ed, hasEst, hasHosp, esDueno, isAdmin, esVet, canAccess, pac, pacTxt, userBy, fill, byHora, lineTotal, precioFinal,
   serviciosVisibles, CATS, ETAPAS, jaulaNombre, internadosActivos, turnosHoy, cobrosPendientes, ventasValidas, estadoVac, proximaDosis, minutosDesde,
-  img, avatar, avatarPac, chip, empty, toggleBtn, pacOptions, field, btnNuevoPaciente, pickImg, tema, PALETAS, FUENTES, TAMANOS, INTERFACES, interfazActual,
+  img, avatar, avatarPac, chip, empty, toggleBtn, pacOptions, field, btnNuevoPaciente, pickImg, tema, PALETAS, TEMAS_MARCA, FUENTES, TAMANOS, INTERFACES, interfazActual,
   METODOS, metodoNombre, terminales, telInput, rubros, enHorario, descEfectivo, grupos4, datosTransfer, mensajeTransfer, MSG_TRANSFER
 } from './core.js';
 import { lineaPrecioHTML } from './modals.js';
@@ -389,9 +389,14 @@ export const ADMIN_TABS = {
     const t = tema(); const f = st().settings.fondo || {};
     const mock = { lateral: '<i style="left:0;top:0;bottom:0;width:26%"></i><b style="left:32%;top:10px;right:8px;height:12px"></b><b style="left:32%;top:30px;right:30%;height:30px"></b>', superior: '<i style="left:0;top:0;right:0;height:22%"></i><b style="left:8px;top:24px;right:8px;height:12px"></b><b style="left:8px;top:42px;right:40%;height:20px"></b>', inferior: '<b style="left:8px;top:8px;right:8px;height:12px"></b><b style="left:8px;top:26px;right:40%;height:20px"></b><i style="left:0;right:0;bottom:0;height:22%"></i>' };
     return `<div class="grid g340">
-      <div class="card stack"><h3>Color principal</h3>
+      <div class="card stack"><h3>Temas de marca</h3>
+        <div class="temas-marca">${TEMAS_MARCA.map((m) => { const on = t.color.toLowerCase() === m.tema.color.toLowerCase() && (t.acento || '').toLowerCase() === m.tema.acento.toLowerCase(); return `<button class="tema-marca ${on ? 'on' : ''}" data-action="setTemaMarca" data-id="${m.id}" aria-pressed="${on}"><span class="tm-colores">${m.colores.map((c) => `<i style="background:${c}"></i>`).join('')}</span><b>${esc(m.nombre)}</b></button>`; }).join('')}</div>
+        <p class="hint">Cambia color principal, color de los botones de acción y tipo de letra de una vez.</p>
+        <h3>Color principal</h3>
         <div class="swatches">${PALETAS.map(([n, c]) => `<button class="swatch ${t.color.toLowerCase() === c.toLowerCase() ? 'on' : ''}" style="background:${c}" data-action="setTema" data-k="color" data-v="${c}" aria-label="${n}" title="${n}"></button>`).join('')}
           <label class="btn sm ghost">Otro color <input type="color" value="${esc(t.color)}" data-change="temaColor" aria-label="Elegir otro color"></label></div>
+        <h3>Color de acento</h3><div class="row wrap"><span class="swatch on" style="background:var(--warm)" aria-hidden="true"></span><label class="btn sm ghost">Elegir <input type="color" value="${esc(t.acento || '#C2410C')}" data-change="temaColorAcento" aria-label="Color de acento"></label>${t.acento ? chip('Original', 'setTema', { k: 'acento', v: '' }, false) : ''}</div>
+        <p class="hint">El acento se usa en botones de acción como “Cobrar” y “Recibir paciente”.</p>
         <h3>Modo</h3><div class="chips">${chip('Claro', 'setTema', { k: 'modo', v: 'claro' }, t.modo !== 'oscuro')}${chip('Oscuro', 'setTema', { k: 'modo', v: 'oscuro' }, t.modo === 'oscuro')}</div>
         <h3>Tamaño de letra y botones</h3><div class="chips">${Object.entries(TAMANOS).map(([k, [n]]) => chip(n, 'setTema', { k: 'tamano', v: k }, t.tamano === k)).join('')}</div>
       </div>

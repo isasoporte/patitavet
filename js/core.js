@@ -206,6 +206,12 @@ export function imprimirPreview() {
 
 // ───────── Temas ─────────
 export const PALETAS = [['Verde azulado', '#0F766E'], ['Azul', '#1D4ED8'], ['Índigo', '#4338CA'], ['Morado', '#7E22CE'], ['Rosa', '#BE185D'], ['Rojo', '#B91C1C'], ['Naranja', '#C2410C'], ['Verde', '#15803D'], ['Grafito', '#334155']];
+// Temas completos (color principal + color de acento + letra), p. ej. los colores del logo de la clínica
+export const TEMAS_MARCA = [
+  { id: 'patitavet', nombre: 'PatitaVet', colores: ['#0F766E', '#C2410C'], tema: { color: '#0F766E', acento: '', fuente: 'Nunito' } },
+  { id: 'venus-rosa', nombre: 'Venus rosa', colores: ['#1B3050', '#B0645F', '#C9A27A'], tema: { color: '#1B3050', acento: '#B0645F', fuente: 'Montserrat' } },
+  { id: 'venus-dorado', nombre: 'Venus dorado', colores: ['#1B3050', '#93703F', '#E3ADA5'], tema: { color: '#1B3050', acento: '#93703F', fuente: 'Montserrat' } }
+];
 export const FUENTES = { Nunito: '400;600;700;800;900', Poppins: '400;600;700;800;900', Quicksand: '400;600;700', Inter: '400;600;700;800;900', Montserrat: '400;600;700;800;900', Fredoka: '400;600;700' };
 export const TAMANOS = { chico: ['Chico', 0.9], normal: ['Normal', 1], grande: ['Grande', 1.12], enorme: ['Muy grande', 1.25] };
 export const INTERFACES = {
@@ -226,6 +232,15 @@ export function aplicarTema(t = tema()) {
   r.setProperty('--teal-l', mezclar(c, base, oscuro ? 0.78 : 0.9));
   r.setProperty('--teal-xl', mezclar(c, base, oscuro ? 0.6 : 0.8));
   if (!oscuro) r.setProperty('--bg', mezclar(c, '#FFFFFF', 0.95)); else r.removeProperty('--bg');
+  const a = /^#[0-9a-f]{6}$/i.test(t.acento || '') ? t.acento : '';
+  const W = ['--warm', '--warm-d', '--warm-l', '--warm-xl', '--warm-t'];
+  if (a) {
+    r.setProperty('--warm', oscuro ? mezclar(a, '#FFFFFF', 0.2) : a);
+    r.setProperty('--warm-d', oscuro ? mezclar(a, '#FFFFFF', 0.4) : mezclar(a, '#000000', 0.2));
+    r.setProperty('--warm-l', mezclar(a, base, oscuro ? 0.82 : 0.92));
+    r.setProperty('--warm-xl', mezclar(a, base, oscuro ? 0.7 : 0.82));
+    r.setProperty('--warm-t', oscuro ? mezclar(a, '#FFFFFF', 0.5) : mezclar(a, '#000000', 0.35));
+  } else W.forEach((k) => r.removeProperty(k));
   r.setProperty('--font', `"${t.fuente}"`);
   r.setProperty('--z', String((TAMANOS[t.tamano] || TAMANOS.normal)[1]));
   document.body.classList.remove('ui-lateral', 'ui-superior', 'ui-inferior');

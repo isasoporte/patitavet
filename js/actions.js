@@ -3,7 +3,7 @@ import { $, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, sha256
 import {
   st, ui, hooks, EDICIONES, esDueno, isAdmin, esVet, canAccess, pac, userBy, lineTotal, precioFinal, CATS, hasEst, hasHosp, internadosActivos,
   chip, field, openModal, refreshModal, closeModal, toast, confirmar, verFoto, vistaPrevia, imprimirPreview, descargarWord, aplicarTema, tema, pacOptions, pickImg,
-  telValido, terminales, METODOS, totalCobro, descEfectivo, mensajeTransfer, MSG_TRANSFER
+  telValido, terminales, METODOS, TEMAS_MARCA, totalCobro, descEfectivo, mensajeTransfer, MSG_TRANSFER
 } from './core.js';
 import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
@@ -244,6 +244,7 @@ export const actions = {
   },
   copiarTransfer: async () => { const p = pac(ui.ventaCliente); const texto = mensajeTransfer(totalCobro(totalCanasta(), 'Transferencia'), p ? p.dueno : ''); try { await navigator.clipboard.writeText(texto); toast('Datos copiados.'); } catch (e) { toast('No se pudo copiar; mándalos por WhatsApp.', 'err'); } },
   borrarTransfer: () => confirmar('¿Borrar los datos para transferencia?', async () => { await st().setSettings({ transfer: {} }); refresh(); toast('Datos borrados.'); }, 'Borrar'),
+  setTemaMarca: async (d) => { const m = TEMAS_MARCA.find((x) => x.id === d.id); if (!m) return; const t = { ...tema(), ...m.tema }; await st().setSettings({ tema: t }); aplicarTema(t); render(); toast(`Tema ${m.nombre} aplicado.`); },
   togglePlanAgendar: async () => { await st().setSettings({ planAgendar: st().settings.planAgendar === false }); refresh(); },
 
 
@@ -611,6 +612,7 @@ export const changes = {
   },
   consProx: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consProx)]; if (l) l.proxima = el.value; },
   consAgendar: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consAgendar)]; if (l) l.agendar = el.checked; },
+  temaColorAcento: async (el) => { const t = { ...tema(), acento: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
   temaColor: async (el) => { const t = { ...tema(), color: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
   async pickImg(el) {
     const key = el.dataset.key; const files = [...el.files]; el.value = '';

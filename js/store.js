@@ -12,7 +12,7 @@ export const SETTINGS_BASE = {
   direccion: '',
   edicion: 'plus',
   logo: '',
-  tema: { color: '#0F766E', fuente: 'Nunito', tamano: 'normal', interfaz: 'lateral', modo: 'claro' },
+  tema: { color: '#0F766E', acento: '', fuente: 'Nunito', tamano: 'normal', interfaz: 'lateral', modo: 'claro' },
   fondo: { img: '', ajuste: 'cover', x: 50, y: 50, zoom: 100, blur: 0, velo: 70 },
   terminales: [{ id: 't-1', nombre: 'Terminal bancaria', comision: 3.5 }],
   tour: true,

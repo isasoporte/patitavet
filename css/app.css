@@ -408,3 +408,7 @@ tr.grupo th{background:var(--teal-l,#E6F4F1);text-align:left;font-size:.9rem}
 .dosis-fila.hecha{background:#F0FDF4}.dosis-fila .field{margin:0}.dosis-fila .round{align-self:center}
 @media (max-width:640px){.dosis-fila{grid-template-columns:1fr 1fr}.dosis-fila>.input{grid-column:1/-1}}
 .msg-prev{white-space:pre-wrap;font:inherit;font-size:.9rem;margin:0;background:var(--teal-l,#E6F4F1);border-radius:10px;padding:10px 12px}
+.temas-marca{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.tema-marca{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:10px;border:2px solid var(--line,#E5E7EB);border-radius:12px;background:var(--card,#fff);cursor:pointer;font:inherit;color:inherit}
+.tema-marca.on{border-color:var(--teal);box-shadow:0 0 0 3px var(--teal-l)}
+.tm-colores{display:flex;gap:4px}.tm-colores i{width:22px;height:22px;border-radius:50%;display:block;border:1px solid rgba(0,0,0,.08)}
