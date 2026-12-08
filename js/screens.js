@@ -75,7 +75,7 @@ export const SCREEN_RENDER = {
       </div>`;
     } else if (ui.ventaTab === 'inventario') {
       const ps = st().all('productos').slice().sort((a, b) => a.nombre.localeCompare(b.nombre));
-      body = `<div class="card"><div class="card-h"><h3>Inventario</h3>${isAdmin() ? '<button class="btn" data-action="editarProducto">+ Nuevo producto</button>' : ''}</div>
+      body = `<div class="card"><div class="card-h"><h3>Inventario</h3>${isAdmin() ? '<div class="row wrap"><button class="btn ghost sm" data-action="plantillaInventario">Descargar plantilla</button><label class="btn ghost sm">Importar desde Excel<input type="file" accept=".xlsx,.csv,text/csv" data-change="importarInventario" hidden></label><button class="btn" data-action="editarProducto">+ Nuevo producto</button></div>' : ''}</div>
         <div class="table-wrap"><table><thead><tr><th></th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Desc.</th><th>Existencia</th><th>Receta</th><th></th></tr></thead><tbody>
         ${ps.map((p) => `<tr class="${p.activo === false ? 'off' : ''}"><td>${p.foto ? `<span class="avatar">${img(p.foto, '')}</span>` : ''}</td><td><strong>${esc(p.nombre)}</strong></td><td>${esc(p.cat)}</td><td>${money(p.precio)}</td><td>${p.desc ? p.desc + '%' : '—'}</td><td class="${p.stock <= p.minimo ? 'danger-t' : ''}"><b>${p.stock}</b> <small>(mín. ${p.minimo})</small></td><td>${p.grupo ? 'Grupo ' + p.grupo : 'Libre'}</td><td class="actions"><button class="btn sm ghost" data-action="entradaStock" data-id="${p.id}">+ Entrada</button>${isAdmin() ? `<button class="btn sm ghost" data-action="editarProducto" data-id="${p.id}">Editar</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>`;

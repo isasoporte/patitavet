@@ -7,6 +7,7 @@ import {
 } from './core.js';
 import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
+import { leerTabla, analizar, aplicar as aplicarImport, descargarPlantilla, vistaPreviaHTML } from './importar.js';
 import { tipoDe, aplicarEnPlan, recalcular, crearPlan, siguiente, plantillas, TIPOS_PLAN } from './planes.js';
 import { ticketHTML, ticketWA, recetaHTML, recetarioBlancoHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
 import { ventasFiltradas, rangoVentas } from './screens.js';
@@ -244,6 +245,13 @@ export const actions = {
   },
   copiarTransfer: async () => { const p = pac(ui.ventaCliente); const texto = mensajeTransfer(totalCobro(totalCanasta(), 'Transferencia'), p ? p.dueno : ''); try { await navigator.clipboard.writeText(texto); toast('Datos copiados.'); } catch (e) { toast('No se pudo copiar; mándalos por WhatsApp.', 'err'); } },
   borrarTransfer: () => confirmar('¿Borrar los datos para transferencia?', async () => { await st().setSettings({ transfer: {} }); refresh(); toast('Datos borrados.'); }, 'Borrar'),
+  plantillaInventario: () => { if (!isAdmin()) return; descargarPlantilla(); toast('Plantilla descargada: ábrela en Excel, llena y guárdala.'); },
+  confirmarImport: async () => {
+    const res = ui.importInv; if (!res || !isAdmin()) return;
+    const btn = document.querySelector('[data-action=confirmarImport]'); if (btn) { btn.disabled = true; btn.textContent = 'Importando…'; }
+    try { const n = await aplicarImport(res, uid); ui.importInv = null; closeModal(); refresh(); toast(`${n} productos importados.`); }
+    catch (e) { toast('No se pudo terminar la importación: ' + (e.message || e), 'err'); if (btn) { btn.disabled = false; btn.textContent = 'Reintentar'; } }
+  },
   setTemaMarca: async (d) => { const m = TEMAS_MARCA.find((x) => x.id === d.id); if (!m) return; const t = { ...tema(), ...m.tema }; await st().setSettings({ tema: t }); aplicarTema(t); render(); toast(`Tema ${m.nombre} aplicado.`); },
   togglePlanAgendar: async () => { await st().setSettings({ planAgendar: st().settings.planAgendar === false }); refresh(); },
 
@@ -612,6 +620,11 @@ export const changes = {
   },
   consProx: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consProx)]; if (l) l.proxima = el.value; },
   consAgendar: (el) => { const l = ui.cons && ui.cons.lineas[Number(el.dataset.consAgendar)]; if (l) l.agendar = el.checked; },
+  importarInventario: async (el) => {
+    const f = el.files && el.files[0]; el.value = ''; if (!f || !isAdmin()) return;
+    try { const res = analizar(await leerTabla(f)); ui.importInv = res; openModal(() => vistaPreviaHTML(res, f.name), 'wide'); }
+    catch (e) { toast(e.message || 'No pude leer el archivo.', 'err'); }
+  },
   temaColorAcento: async (el) => { const t = { ...tema(), acento: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
   temaColor: async (el) => { const t = { ...tema(), color: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
   async pickImg(el) {
