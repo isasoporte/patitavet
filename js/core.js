@@ -95,7 +95,10 @@ export const chip = (label, action, data, on) => `<button class="chip ${on ? 'on
 export const empty = (txt) => `<div class="empty">${patita('#CFE3DC', '#F2F8F5', 40)}<p>${esc(txt)}</p></div>`;
 export const toggleBtn = (on, action, data, a = 'Activo', b = 'Apagado') => `<button class="toggle ${on ? 'on' : ''}" data-action="${action}" ${dataAttrs(data)} aria-pressed="${on}">${on ? a : b}</button>`;
 export const pacOptions = (sel, vacio = 'Elige un paciente…') => `<option value="">${vacio}</option>` + st().all('pacientes').slice().sort((a, b) => a.mascota.localeCompare(b.mascota)).map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(pacTxt(p))}</option>`).join('');
-export const field = (label, input, extra = '') => `<label class="field ${extra}"><span>${label}</span>${input}</label>`;
+// Un selector de foto no va dentro de <label>: si no, tocar cualquier parte del campo abre la cámara
+export const field = (label, input, extra = '') => (/class="pick"/.test(input)
+  ? `<div class="field ${extra}"><span>${label}</span>${input}</div>`
+  : `<label class="field ${extra}"><span>${label}</span>${input}</label>`);
 export const btnNuevoPaciente = (sm = '') => `<button class="btn-hero ${sm}" data-action="recepcion"><span class="ico">${icon.plus}</span>Recibir paciente</button>`;
 // WhatsApp: solo números y exactamente 10 dígitos
 export const telInput = (name, value = '', req = false) => `<input class="input" name="${name}" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" title="10 dígitos, solo números" placeholder="10 dígitos" autocomplete="off" data-solo-num value="${esc(String(value || '').replace(/\D/g, '').slice(-10))}" ${req ? 'required' : ''}>`;
