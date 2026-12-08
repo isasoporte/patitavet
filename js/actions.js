@@ -581,7 +581,7 @@ export const forms = {
     if (!telValido(f.telefono)) return toast('El teléfono debe tener 10 dígitos, solo números.', 'err');
     const logo = await resolverImagen('logo', st().settings.logo); ui.tmp = {};
     const pct = Number(f.descEfectivo); if (!(pct >= 0 && pct <= 50)) return toast('El descuento en efectivo va de 0 a 50%.', 'err');
-    await st().setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo, msgTicket: f.msgTicket, logo, mvz: (f.mvz || '').trim(), cedulaMvz: (f.cedulaMvz || '').trim(), descEfectivo: pct });
+    await st().setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo, msgTicket: f.msgTicket, logo, mapa: (f.mapa || '').trim(), mapaEnMensajes: !!f.mapaEnMensajes, mvz: (f.mvz || '').trim(), cedulaMvz: (f.cedulaMvz || '').trim(), descEfectivo: pct });
     toast('Ajustes guardados.'); render();
   },
   async pin(f) {

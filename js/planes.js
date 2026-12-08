@@ -6,7 +6,7 @@
 //   { planId, titulo, dosis: [{ id, nombre, dias, desde, repite, fecha, aplicada }] }
 //   desde = id de la dosis de la que se cuentan los días; al aplicar una dosis se recorren las siguientes.
 import { esc, uid, hoy, addDays, diffDays, fmtFecha, waLink } from './util.js';
-import { st, pac, fill } from './core.js';
+import { st, pac, fill, conUbicacion } from './core.js';
 
 export const TIPOS_PLAN = { vacuna: 'Vacunación', desp: 'Desparasitación' };
 
@@ -105,7 +105,7 @@ export function vacunasPendientes() {
 export function mensajeAviso(v) {
   const p = pac(v.pacienteId); const s = st().settings;
   const plantilla = v.tipo === 'desp' ? (s.msgDesp || MSG_DESP) : s.msgVacuna;
-  return fill(plantilla, { dueno: p.dueno, mascota: p.mascota, vacuna: v.vacuna, fecha: fmtFecha(v.proxima), clinica: s.clinica });
+  return conUbicacion(fill(plantilla, { dueno: p.dueno, mascota: p.mascota, vacuna: v.vacuna, fecha: fmtFecha(v.proxima), clinica: s.clinica }));
 }
 export const MSG_DESP = '¡Hola {dueno}! A {mascota} le toca su desparasitación ({vacuna}) el {fecha}. ¿Le apartamos su lugar? Responde SÍ y lo agendamos. — {clinica}';
 

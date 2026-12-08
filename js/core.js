@@ -58,7 +58,13 @@ export const visibles = () => SCREENS.filter((s) => canAccess(s.id));
 export const pac = (id) => st().get('pacientes', id);
 export const pacTxt = (p) => (p ? `${p.mascota} · ${p.dueno}` : 'Venta de mostrador');
 export const userBy = (id) => st().get('users', id);
-export const fill = (tpl, vars) => String(tpl || '').replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+export const fill = (tpl, vars) => String(tpl || '').replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? (k === 'mapa' || k === 'direccion' ? (st().settings[k] || '') : ''));
+// Agrega la ubicación (dirección + enlace de Google Maps) al final de un mensaje de WhatsApp
+export function conUbicacion(texto) {
+  const s = st().settings; const t = String(texto || '');
+  if (!s.mapa || s.mapaEnMensajes === false || t.includes(s.mapa)) return t;
+  return `${t}\n\n📍 ${s.direccion ? s.direccion + '\n' : ''}Cómo llegar: ${s.mapa}`;
+}
 export const byHora = (a, b) => (a.hora || '').localeCompare(b.hora || '');
 export const lineTotal = (l) => l.precio * l.q * (1 - (l.desc || 0) / 100);
 export const precioFinal = (p) => p.precio * (1 - (p.desc || 0) / 100);

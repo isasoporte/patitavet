@@ -5,7 +5,7 @@ import {
   st, ui, EDICIONES, ROLES, SCREENS, ed, hasEst, hasHosp, esDueno, isAdmin, esVet, canAccess, pac, pacTxt, userBy, fill, byHora, lineTotal, precioFinal,
   serviciosVisibles, CATS, ETAPAS, jaulaNombre, internadosActivos, turnosHoy, cobrosPendientes, ventasValidas, estadoVac, proximaDosis, minutosDesde,
   img, avatar, avatarPac, chip, empty, toggleBtn, pacOptions, field, btnNuevoPaciente, pickImg, tema, PALETAS, TEMAS_MARCA, FUENTES, TAMANOS, INTERFACES, interfazActual,
-  METODOS, metodoNombre, terminales, telInput, rubros, enHorario, descEfectivo, grupos4, datosTransfer, mensajeTransfer, MSG_TRANSFER
+  METODOS, metodoNombre, terminales, telInput, rubros, enHorario, descEfectivo, grupos4, datosTransfer, mensajeTransfer, MSG_TRANSFER, conUbicacion
 } from './core.js';
 import { lineaPrecioHTML } from './modals.js';
 import { vacunasPendientes, mensajeAviso, plantillas, TIPOS_PLAN, MSG_DESP } from './planes.js';
@@ -190,7 +190,7 @@ export const SCREEN_RENDER = {
   promos() {
     const progs = st().all('fidelidad');
     const opt = st().all('pacientes').filter((p) => p.promos);
-    const msg = fill(st().settings.campana, { clinica: st().settings.clinica });
+    const msg = conUbicacion(fill(st().settings.campana, { clinica: st().settings.clinica }));
     return `<div class="stack">
       <div class="grid g320">
         <div class="card stack"><div class="card-h"><h3>Tarjetas de fidelidad</h3>${isAdmin() ? '<button class="btn sm" data-action="editarFidelidad">+ Nueva</button>' : ''}</div>
@@ -324,7 +324,7 @@ export function turnoCard(t) {
 
 export function citaRow(c) {
   const p = pac(c.pacienteId);
-  const link = p && waLink(p.telefono, fill(st().settings.msgCita, { dueno: p.dueno, mascota: p.mascota, fecha: fmtFecha(c.fecha), hora: c.hora, clinica: st().settings.clinica }));
+  const link = p && waLink(p.telefono, conUbicacion(fill(st().settings.msgCita, { dueno: p.dueno, mascota: p.mascota, fecha: fmtFecha(c.fecha), hora: c.hora, clinica: st().settings.clinica })));
   const tag = { Vacuna: 'pink', Consulta: 'teal', Seguimiento: 'teal', Estética: 'blue', Cirugía: 'warm', Otro: '' }[c.tipo] || '';
   return `<div class="cita card ${c.estado === 'Cancelada' ? 'off' : ''}">
     <button class="cita-main" data-action="verPaciente" data-id="${c.pacienteId}"><span class="hora">${esc(c.hora)}</span>${avatarPac(p, 'teal')}<span class="grow"><strong>${esc(p ? pacTxt(p) : 'Paciente eliminado')}</strong><small class="muted block">${esc(c.motivo)}</small></span><span class="tag ${tag}">${esc(c.tipo)}</span><span class="tag ${c.estado === 'Atendida' ? 'teal' : c.estado === 'Cancelada' ? '' : 'warm'}">${esc(c.estado)}</span></button>
@@ -333,7 +333,7 @@ export function citaRow(c) {
 
 export function estCard(t) {
   const p = pac(t.pacienteId); const s = st().get('servicios', t.servicioId);
-  const link = p && waLink(p.telefono, fill(st().settings.msgListo, { dueno: p.dueno, mascota: p.mascota, clinica: st().settings.clinica }));
+  const link = p && waLink(p.telefono, conUbicacion(fill(st().settings.msgListo, { dueno: p.dueno, mascota: p.mascota, clinica: st().settings.clinica })));
   return `<div class="ecard zoom-sm"><div class="row">${avatarPac(p, 'teal')}<div class="grow"><strong>${esc(p ? p.mascota : '')}</strong><small>${esc(s ? s.nombre : 'Servicio')} · ${money(t.precio)}</small></div></div><small class="muted">${esc(p ? p.dueno : '')}</small>${t.notas ? `<small class="muted">${esc(t.notas)}</small>` : ''}
     ${t.etapa < 1 ? `<button class="btn sm" data-action="avanzarEst" data-id="${t.id}">¡Listo para recoger!</button>` : `
       ${link ? `<a class="btn sm wa" href="${link}" target="_blank" rel="noopener">${icon.wa} Avisar al dueño</a>` : ''}
@@ -422,7 +422,10 @@ export const ADMIN_TABS = {
         ${field('Logo (sale en tickets, recetas e informes)', pickImg('logo', 'Elegir logo', s.logo))}
         ${field('Nombre', `<input class="input" name="clinica" value="${esc(s.clinica)}" required>`)}
         ${field('Teléfono (10 dígitos)', telInput('telefono', s.telefono))}
-        ${field('Dirección', `<input class="input" name="direccion" value="${esc(s.direccion)}">`)}
+        ${field('Dirección', `<input class="input" name="direccion" value="${esc(s.direccion)}" placeholder="Calle, número, SM, Mz, Lt, colonia">`)}
+        ${field('Ubicación en Google Maps (enlace)', `<input class="input" name="mapa" type="url" value="${esc(s.mapa || '')}" placeholder="https://maps.app.goo.gl/…">`)}
+        <label class="check"><input type="checkbox" name="mapaEnMensajes" ${s.mapaEnMensajes !== false ? 'checked' : ''}><span>Agregar la ubicación a los mensajes de WhatsApp (citas, avisos de vacunas, mascota lista, tickets)</span></label>
+        ${s.mapa ? `<a class="link sm" href="${esc(s.mapa)}" target="_blank" rel="noopener">Abrir ubicación en el mapa</a>` : ''}
         <div class="grid g2">${field('MVZ responsable (sale en recetas)', `<input class="input" name="mvz" value="${esc(s.mvz || '')}" placeholder="Ej. MVZ Laura Vera">`)}${field('Cédula profesional', `<input class="input" name="cedulaMvz" value="${esc(s.cedulaMvz || '')}">`)}</div>
         ${field('Descuento por pago en efectivo (%)', `<input class="input" type="number" name="descEfectivo" min="0" max="50" step="0.5" value="${Number(s.descEfectivo) || 0}">`)}
         ${field('Mensaje de recordatorio de cita', `<textarea class="input" name="msgCita" rows="3">${esc(s.msgCita)}</textarea>`)}

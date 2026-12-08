@@ -1,6 +1,6 @@
 // Documentos: ticket, receta, informe de hospitalización y reportes para el contador.
 import { esc, money, fmtFecha, fmtMes, diffDays, hoy, download, csvCell, waLink } from './util.js';
-import { st, ui, pac, pacTxt, userBy, lineTotal, jaulaNombre, ventasValidas, fill, img, metodoNombre } from './core.js';
+import { st, ui, pac, pacTxt, userBy, lineTotal, jaulaNombre, ventasValidas, fill, img, metodoNombre, conUbicacion } from './core.js';
 
 const encabezado = (titulo, sub = '') => {
   const s = st().settings;
@@ -17,7 +17,7 @@ export function ticketHTML(v) {
     <table><tr><td>Subtotal</td><td class="r">${money(v.subtotal)}</td></tr>${v.descuento ? `<tr><td>Descuentos${v.descEfectivo ? ` (incl. ${v.descEfectivoPct}% pago en efectivo)` : ''}</td><td class="r">−${money(v.descuento)}</td></tr>` : ''}<tr><td><b>TOTAL</b></td><td class="r"><b>${money(v.total)}</b></td></tr>
     <tr><td>Pago: ${esc(metodoNombre(v.pago))}</td><td class="r">${d.recibido ? money(d.recibido) : ''}</td></tr>${d.terminal ? `<tr><td colspan="2">${esc(d.terminal)}${d.tarjetaTipo ? ' · ' + esc(d.tarjetaTipo) : ''}</td></tr>` : ''}${v.pago === 'Efectivo' && d.recibido ? `<tr><td>Cambio</td><td class="r">${money(d.cambio || 0)}</td></tr>` : ''}${d.referencia ? `<tr><td colspan="2">Ref.: ${esc(d.referencia)}</td></tr>` : ''}${d.ultimos ? `<tr><td colspan="2">Tarjeta ****${esc(d.ultimos)}</td></tr>` : ''}</table>
     ${v.folioReceta ? `Receta folio ${esc(v.folioReceta)}<br>` : ''}${(v.premios || []).map((x) => `<b>${esc(x)}</b><br>`).join('')}
-    ${v.cancelada ? '<hr><b>VENTA CANCELADA</b><br>' : ''}<hr><div class="c">IVA incluido · ¡Gracias por cuidar a tu peludito!${horarioTexto() ? '<br>' + esc(horarioTexto()) : ''}</div></div>`;
+    ${v.cancelada ? '<hr><b>VENTA CANCELADA</b><br>' : ''}<hr><div class="c">IVA incluido · ¡Gracias por cuidar a tu peludito!${horarioTexto() ? '<br>' + esc(horarioTexto()) : ''}${st().settings.mapa ? '<br>Ubicación: ' + esc(st().settings.mapa.replace(/^https?:\/\//, '')) : ''}</div></div>`;
 }
 export function ticketTexto(v) {
   const p = pac(v.pacienteId); const s = st().settings; const d = v.pagoDet || {};
@@ -26,7 +26,7 @@ export function ticketTexto(v) {
     v.descuento ? `Descuentos: -${money(v.descuento)}` : '', `*Total: ${money(v.total)}*`, `Pago: ${metodoNombre(v.pago)}${d.recibido && v.pago === 'Efectivo' ? ` ${money(d.recibido)} · Cambio ${money(d.cambio || 0)}` : ''}`,
     v.folioReceta ? `Receta folio ${v.folioReceta}` : '', ...(v.premios || []), '', '¡Gracias por cuidar a tu peludito!'].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
 }
-export const ticketWA = (v, tel) => waLink(tel, ticketTexto(v));
+export const ticketWA = (v, tel) => waLink(tel, conUbicacion(ticketTexto(v)));
 
 // ───────── Receta ─────────
 // Horario en texto corto: "Lun a Sáb 09:00–18:00 · Dom 09:00–17:00"
@@ -49,7 +49,7 @@ function hojaReceta({ titulo, folio = '', fecha = '', copia = '', mvz = '', cedu
       <div class="rxv-folio"><b>${esc(titulo)}</b>${folio ? `<br>Folio <b>${esc(String(folio))}</b>` : '<br>Folio ________'}${copia ? `<br><b>${esc(copia)}</b>` : ''}</div></div>
     <div class="rxv-datos">${lin('Fecha', fecha)}${lin('Paciente', paciente ? esc(paciente.mascota) : '')}${lin('Especie / raza', paciente ? esc(paciente.especie || '') + (paciente.raza ? ' · ' + esc(paciente.raza) : '') : '')}${lin('Edad', paciente ? esc(paciente.edad || '') : '')}${lin('Peso', paciente && paciente.peso ? esc(paciente.peso) + ' kg' : '')}${lin('Propietario', paciente ? esc(paciente.dueno || '') : '')}</div>
     <div class="rxv-cuerpo"><div class="rxv-rx">Rx</div>${cuerpo || '<div class="rxv-lineas">' + '<i></i>'.repeat(9) + '</div>'}</div>
-    <div class="rxv-pie"><div class="rxv-firma">__________________________<br>Firma del MVZ</div><div class="rxv-info">${grupo ? `Grupo ${esc(grupo)} · NOM-064-ZOO-2000<br>` : ''}${esc(s.direccion || '')}${s.telefono ? (s.direccion ? ' · ' : '') + 'Tel. ' + esc(s.telefono) : ''}${horarioTexto() ? '<br>' + esc(horarioTexto()) : ''}</div></div>
+    <div class="rxv-pie"><div class="rxv-firma">__________________________<br>Firma del MVZ</div><div class="rxv-info">${grupo ? `Grupo ${esc(grupo)} · NOM-064-ZOO-2000<br>` : ''}${esc(s.direccion || '')}${s.telefono ? (s.direccion ? ' · ' : '') + 'Tel. ' + esc(s.telefono) : ''}${horarioTexto() ? '<br>' + esc(horarioTexto()) : ''}${s.mapa ? '<br>Ubicación: ' + esc(s.mapa.replace(/^https?:\/\//, '')) : ''}</div></div>
   </div>`;
 }
 export function recetaHTML(r) {
