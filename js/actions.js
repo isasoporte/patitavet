@@ -3,7 +3,7 @@ import { $, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, sha256
 import {
   st, ui, hooks, EDICIONES, esDueno, isAdmin, esVet, canAccess, pac, userBy, lineTotal, precioFinal, CATS, hasEst, hasHosp, internadosActivos,
   chip, field, openModal, refreshModal, closeModal, toast, confirmar, verFoto, vistaPrevia, imprimirPreview, descargarWord, aplicarTema, tema, pacOptions, pickImg,
-  telValido, terminales, METODOS, TEMAS_MARCA, totalCobro, descEfectivo, mensajeTransfer, MSG_TRANSFER
+  telValido, terminales, METODOS, TEMAS_MARCA, rubros, totalCobro, descEfectivo, mensajeTransfer, MSG_TRANSFER
 } from './core.js';
 import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
@@ -212,7 +212,7 @@ export const actions = {
   copiarCampana: async () => { try { await navigator.clipboard.writeText(st().settings.campana.replace('{clinica}', st().settings.clinica)); toast('Mensaje copiado.'); } catch (e) { toast('No se pudo copiar. Selecciona el texto a mano.'); } },
   editarFidelidad: (d) => {
     const f = d.id ? st().get('fidelidad', d.id) : { nombre: '', aplicaA: 'Consultas', sellos: 10, premio: '', activo: true };
-    const ops = ['Consultas', ...CATS, 'Productos', 'Todo'].concat(hasEst() ? ['Estética'] : [], hasHosp() ? ['Hospital'] : []);
+    const ops = [...new Set(['Todo', 'Productos', ...rubros().filter((r) => (r !== 'Estética' || hasEst()) && (r !== 'Hospital' || hasHosp())), ...CATS])];
     openModal(() => `<h2>${d.id ? 'Editar tarjeta' : 'Nueva tarjeta de fidelidad'}</h2><form data-form="fidelidad" data-id="${d.id || ''}" class="stack">${field('Nombre', `<input class="input" name="nombre" required value="${esc(f.nombre)}" placeholder="Ej. Baños">`)}<div class="grid g2">${field('Suma patitas en', `<select class="input" name="aplicaA">${ops.map((o) => `<option ${f.aplicaA === o ? 'selected' : ''}>${o}</option>`).join('')}</select>`)}${field('Patitas para el premio', `<input class="input" type="number" min="2" max="20" name="sellos" required value="${f.sellos}">`)}</div>${field('Premio', `<input class="input" name="premio" required value="${esc(f.premio)}" placeholder="Ej. El baño 11 es gratis">`)}<div class="row end">${d.id ? `<button class="btn ghost danger-t" type="button" data-action="borrarFidelidad" data-id="${d.id}">Eliminar</button>` : ''}<button class="btn" type="submit">Guardar</button></div></form>`);
   },
   borrarFidelidad: (d) => confirmar('¿Eliminar esta tarjeta? Las patitas acumuladas dejarán de mostrarse.', async () => { await st().del('fidelidad', d.id); refresh(); }, 'Eliminar'),
