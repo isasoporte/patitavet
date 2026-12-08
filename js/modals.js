@@ -6,6 +6,7 @@ import {
   totalCobro, descEfectivo, rubros, enHorario, datosTransfer, datosTransferTexto
 } from './core.js';
 import { ticketWA } from './docs.js';
+import { waTarjeta } from './tarjeta.js';
 import { planPacienteHTML, tipoDe, ajustarLineaPlan, plantillas, TIPOS_PLAN, siguiente } from './planes.js';
 
 // ───────── Paciente ─────────
@@ -23,7 +24,7 @@ export function modalPaciente(id) {
         <div class="box"><small class="lbl">Alergias y notas</small><strong>${esc(p.alergias || 'Sin alergias registradas')}</strong><small class="block muted">${esc(p.notas || '')}</small></div>
       </div>
       <div class="box row"><div class="grow"><strong>Enviar promociones por WhatsApp</strong><small class="muted block">Aceptó el aviso de privacidad al registrarse.</small></div>${toggleBtn(!!p.promos, 'togglePromo', { id: p.id }, 'Sí', 'No')}</div>
-      ${progs.length ? `<div class="box stack sm"><small class="lbl">Tarjetas de fidelidad</small>${progs.map((f) => { const n = (p.sellos || {})[f.id] || 0; return `<div><div class="row"><strong class="grow">${esc(f.nombre)} · ${Math.min(n, f.sellos)} de ${f.sellos}</strong>${n >= f.sellos ? `<button class="btn sm warm" data-action="canjear" data-id="${p.id}" data-f="${f.id}">Canjear: ${esc(f.premio)}</button>` : ''}</div><div class="sellos">${Array.from({ length: f.sellos }, (_, i) => patita(i < n ? 'var(--teal)' : 'var(--teal-xl, #CFE3DC)', '#F2F8F5', 26)).join('')}</div></div>`; }).join('')}</div>` : ''}
+      ${progs.length ? `<div class="box stack sm"><small class="lbl">Tarjetas de fidelidad</small>${progs.map((f) => { const n = (p.sellos || {})[f.id] || 0; return `<div><div class="row"><strong class="grow">${esc(f.nombre)} · ${Math.min(n, f.sellos)} de ${f.sellos}</strong>${n >= f.sellos ? `<button class="btn sm warm" data-action="canjear" data-id="${p.id}" data-f="${f.id}">Canjear: ${esc(f.premio)}</button>` : ''}</div><div class="sellos">${Array.from({ length: f.sellos }, (_, i) => patita(i < n ? 'var(--teal)' : 'var(--teal-xl, #CFE3DC)', '#F2F8F5', 26)).join('')}</div><div class="row wrap">${waTarjeta(p, f) ? `<a class="btn sm wa" href="${waTarjeta(p, f)}" target="_blank" rel="noopener">${icon.wa} Enviar por WhatsApp</a>` : '<span class="hint">Agrega su WhatsApp para enviarle la tarjeta.</span>'}<button type="button" class="btn sm ghost" data-action="tarjetaImagen" data-id="${p.id}" data-f="${f.id}">Imagen de la tarjeta</button></div></div>`; }).join('')}</div>` : ''}
       <div class="row wrap">
         ${canAccess('consulta') && !enSala ? `<button class="btn warm" data-action="aConsulta" data-pac="${p.id}">Pasar a consulta</button>` : enSala ? '<span class="badge warm">En sala de espera</span>' : ''}
         ${canAccess('agenda') ? `<button class="btn" data-action="nuevaCita" data-pac="${p.id}">Agendar cita</button>` : ''}

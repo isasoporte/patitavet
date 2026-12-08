@@ -7,6 +7,7 @@ import {
 } from './core.js';
 import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
+import { compartirTarjeta } from './tarjeta.js';
 import { leerTabla, analizar, aplicar as aplicarImport, descargarPlantilla, vistaPreviaHTML } from './importar.js';
 import { tipoDe, aplicarEnPlan, recalcular, crearPlan, siguiente, plantillas, TIPOS_PLAN } from './planes.js';
 import { ticketHTML, ticketWA, recetaHTML, recetarioBlancoHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
@@ -245,6 +246,12 @@ export const actions = {
   },
   copiarTransfer: async () => { const p = pac(ui.ventaCliente); const texto = mensajeTransfer(totalCobro(totalCanasta(), 'Transferencia'), p ? p.dueno : ''); try { await navigator.clipboard.writeText(texto); toast('Datos copiados.'); } catch (e) { toast('No se pudo copiar; mándalos por WhatsApp.', 'err'); } },
   borrarTransfer: () => confirmar('¿Borrar los datos para transferencia?', async () => { await st().setSettings({ transfer: {} }); refresh(); toast('Datos borrados.'); }, 'Borrar'),
+  tarjetaImagen: async (d) => {
+    const p = pac(d.id); const f = st().get('fidelidad', d.f); if (!p || !f) return;
+    const l = st().settings.logo; const logo = !l ? '' : /^(https?:|\/)/.test(l) ? l : await st().imagen(l).catch(() => '');
+    try { const r = await compartirTarjeta(p, f, logo); if (r === 'descargada') toast('Imagen descargada: mándala por WhatsApp como foto.'); }
+    catch (e) { if (e && e.name !== 'AbortError') toast('No se pudo crear la imagen.', 'err'); }
+  },
   plantillaInventario: () => { if (!isAdmin()) return; descargarPlantilla(); toast('Plantilla descargada: ábrela en Excel, llena y guárdala.'); },
   confirmarImport: async () => {
     const res = ui.importInv; if (!res || !isAdmin()) return;

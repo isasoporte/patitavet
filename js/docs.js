@@ -24,7 +24,7 @@ export function ticketTexto(v) {
   const lineas = v.items.map((l) => `${l.q} x ${l.nombre}${l.desc ? ` (-${l.desc}%)` : ''}: ${money(lineTotal(l))}`);
   return [fill(s.msgTicket, { clinica: s.clinica }), '', `*${s.clinica}*`, `Ticket ${v.id.slice(0, 8).toUpperCase()} · ${fmtFecha(v.fecha)} ${v.hora}`, p ? `Cliente: ${pacTxt(p)}` : '', '', ...lineas, '',
     v.descuento ? `Descuentos: -${money(v.descuento)}` : '', `*Total: ${money(v.total)}*`, `Pago: ${metodoNombre(v.pago)}${d.recibido && v.pago === 'Efectivo' ? ` ${money(d.recibido)} · Cambio ${money(d.cambio || 0)}` : ''}`,
-    v.folioReceta ? `Receta folio ${v.folioReceta}` : '', ...(v.premios || []), '', '¡Gracias por cuidar a tu peludito!'].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
+    v.folioReceta ? `Receta folio ${v.folioReceta}` : '', ...(v.premios || []), ...(p ? st().all('fidelidad').filter((f) => f.activo && ((p.sellos || {})[f.id] || 0) > 0).map((f) => { const n = Math.min(p.sellos[f.id], f.sellos); return `🐾 Tarjeta ${f.nombre}: ${'🐾'.repeat(n)}${'⚪'.repeat(f.sellos - n)} ${n} de ${f.sellos}${n >= f.sellos ? ' · ¡premio listo!' : ''}`; }) : []), '', '¡Gracias por cuidar a tu peludito!'].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
 }
 export const ticketWA = (v, tel) => waLink(tel, conUbicacion(ticketTexto(v)));
 
