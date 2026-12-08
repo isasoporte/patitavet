@@ -276,3 +276,13 @@ export function mensajeTransfer(total, cliente = '') {
   const s = st().settings;
   return fill(s.msgTransfer || MSG_TRANSFER, { cliente: cliente || '', total: money(total), clinica: s.clinica, datos: datosTransferTexto() }).replace(/^Hola ,/, 'Hola,');
 }
+
+// ───────── Mensualidad de PatitaVet (solo en la nube) ─────────
+export const AVISO_PAGO_DIAS = 3;
+export function estadoLicencia() {
+  const l = S.store && S.store.licencia; if (!l || !l.vence) return null;
+  const dias = diffDays(l.vence, hoy());
+  if (dias > AVISO_PAGO_DIAS) return null;
+  const corte = new Date(l.vence + 'T12:00:00'); corte.setDate(corte.getDate() + (l.gracia || 0));
+  return { ...l, dias, corte: corte.toISOString().slice(0, 10), diasCorte: diffDays(corte.toISOString().slice(0, 10), hoy()) };
+}

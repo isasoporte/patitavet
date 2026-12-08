@@ -246,6 +246,8 @@ export const actions = {
   },
   copiarTransfer: async () => { const p = pac(ui.ventaCliente); const texto = mensajeTransfer(totalCobro(totalCanasta(), 'Transferencia'), p ? p.dueno : ''); try { await navigator.clipboard.writeText(texto); toast('Datos copiados.'); } catch (e) { toast('No se pudo copiar; mándalos por WhatsApp.', 'err'); } },
   borrarTransfer: () => confirmar('¿Borrar los datos para transferencia?', async () => { await st().setSettings({ transfer: {} }); refresh(); toast('Datos borrados.'); }, 'Borrar'),
+  copiarClabePago: async (d) => { try { await navigator.clipboard.writeText(d.v); toast('CLABE copiada.'); } catch (e) { toast('CLABE: ' + d.v); } },
+  ocultarAvisoPago: () => { try { localStorage.setItem('patitavet:avisoPago', new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)); } catch (e) { /* */ } render(); },
   tarjetaImagen: async (d) => {
     const p = pac(d.id); const f = st().get('fidelidad', d.f); if (!p || !f) return;
     const l = st().settings.logo; const logo = !l ? '' : /^(https?:|\/)/.test(l) ? l : await st().imagen(l).catch(() => '');

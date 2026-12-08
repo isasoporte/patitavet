@@ -414,3 +414,7 @@ tr.grupo th{background:var(--teal-l,#E6F4F1);text-align:left;font-size:.9rem}
 .tm-colores{display:flex;gap:4px}.tm-colores i{width:22px;height:22px;border-radius:50%;display:block;border:1px solid rgba(0,0,0,.08)}
 .kpis-imp .box{text-align:center}.kpis-imp .box b{display:block;font-size:1.6rem}
 .imp-tabla{max-height:45vh;overflow:auto}
+.aviso-pago{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px;padding:12px 14px;border-radius:14px;background:#FEF3C7;border:1px solid #F59E0B;color:#78350F}
+.aviso-pago.vencido{background:#FEE2E2;border-color:#DC2626;color:#7F1D1D}
+.aviso-pago small{opacity:.9}
+html[data-modo=oscuro] .aviso-pago{background:#422006;color:#FDE68A}html[data-modo=oscuro] .aviso-pago.vencido{background:#450A0A;color:#FECACA}

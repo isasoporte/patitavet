@@ -125,3 +125,28 @@ end; $$;
 drop trigger if exists al_crear_usuario on auth.users;
 create trigger al_crear_usuario after insert or update of email on auth.users
   for each row execute function public.vincular_clinica();
+
+-- ───────── Mensualidad y avisos de pago (v1.5) ─────────
+alter table public.clinicas add column if not exists mensualidad numeric not null default 399;
+alter table public.clinicas add column if not exists dias_gracia int not null default 5;
+-- La licencia sigue activa durante los días de gracia después del vencimiento.
+create or replace function public.es_miembro(c uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from miembros m join clinicas k on k.id = m.clinica_id
+    where m.user_id = auth.uid() and m.clinica_id = c and k.activa
+      and (k.licencia_vence is null or k.licencia_vence + k.dias_gracia >= current_date)
+  );
+$$;
+-- Datos de pago de ISA Soporte (los ve cualquier cuenta con sesión, aunque su licencia esté vencida).
+create table if not exists public.soporte_pago (id int primary key default 1 check (id = 1), datos jsonb not null default '{}'::jsonb);
+alter table public.soporte_pago enable row level security;
+drop policy if exists soporte_pago_select on public.soporte_pago;
+create policy soporte_pago_select on public.soporte_pago for select to authenticated using (true);
+grant select on public.soporte_pago to authenticated;
+-- Estado de la licencia de la cuenta (funciona aunque esté vencida, para mostrar cómo pagar).
+create or replace function public.mi_licencia() returns table (nombre text, licencia_vence date, dias_gracia int, mensualidad numeric, activa boolean)
+language sql stable security definer set search_path = public as $$
+  select k.nombre, k.licencia_vence, k.dias_gracia, k.mensualidad, k.activa from miembros m join clinicas k on k.id = m.clinica_id where m.user_id = auth.uid() limit 1;
+$$;
+grant execute on function public.mi_licencia() to authenticated;

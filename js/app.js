@@ -2,7 +2,7 @@
 import { $, esc, hoy, sha256, pinHash, initials, patita, icon } from './util.js';
 import { crearStore } from './store.js';
 import { CONFIG } from './config.js';
-import { S, st, ui, hooks, EDICIONES, ROLES, SCREENS, ed, isAdmin, esDueno, canAccess, visibles, turnosHoy, cobrosPendientes, avatar, img, toast, closeModal, openModal, refreshModal, aplicarTema, interfazActual } from './core.js';
+import { S, st, ui, hooks, EDICIONES, ROLES, SCREENS, ed, isAdmin, esDueno, canAccess, visibles, turnosHoy, cobrosPendientes, avatar, img, toast, closeModal, openModal, refreshModal, aplicarTema, interfazActual, estadoLicencia } from './core.js';
 import { SCREEN_RENDER, PARTS } from './screens.js';
 import { actions, forms, changes, inputCobro, guardarCarrito, cambiarLinea } from './actions.js';
 import { modalCambiarPin } from './modals.js';
@@ -71,6 +71,7 @@ function render() {
     <div class="side-scrim" data-action="toggleMenu"></div>
     <main class="main" id="main">
       <div class="page">
+        ${avisoPagoHTML()}
         <header class="top">
           <div><h1>${s.titulo}</h1><p class="muted">${esc(st0.clinica)} · ${esc(ui.user.nombre)} · <span class="cap">${new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })}</span></p></div>
           <div class="top-actions">${!['inicio', 'pacientes', 'consulta'].includes(ui.screen) && canAccess('pacientes') ? `<button class="btn-hero sm" data-action="recepcion"><span class="ico">${icon.plus}</span>Recibir paciente</button>` : ''}${isAdmin() ? '<span class="badge warm">Acceso administrativo</span>' : ''}</div>
@@ -211,3 +212,20 @@ function bindEvents() {
 }
 
 main();
+
+// Aviso de mensualidad para las administradoras (3 días antes y durante los días de gracia)
+function avisoPagoHTML() {
+  if (!isAdmin()) return '';
+  const l = estadoLicencia(); if (!l) return '';
+  try { if (localStorage.getItem('patitavet:avisoPago') === hoyISO() && l.dias >= 0) return ''; } catch (e) { /* */ }
+  const f = (d) => new Date(d + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long' });
+  const p = l.pago || {}; const monto = l.mensualidad ? `$${l.mensualidad.toLocaleString('es-MX')}` : '';
+  const titulo = l.dias > 0 ? `Tu mensualidad de PatitaVet${monto ? ' (' + monto + ')' : ''} vence ${l.dias === 1 ? 'mañana' : 'en ' + l.dias + ' días'}, el ${f(l.vence)}.`
+    : l.dias === 0 ? `Tu mensualidad de PatitaVet${monto ? ' (' + monto + ')' : ''} vence hoy.`
+    : `Tu mensualidad venció el ${f(l.vence)}. ${l.diasCorte <= 0 ? 'Hoy es el último día de servicio' : `Tienes servicio hasta el ${f(l.corte)}`}; después se suspende.`;
+  const datos = [p.clabe && `CLABE ${String(p.clabe).replace(/(\d{3})(\d{3})(\d{11})(\d)/, '$1 $2 $3 $4')}`, p.titular && `a nombre de ${p.titular}`, p.banco].filter(Boolean).join(' · ');
+  const wa = p.whatsapp ? `https://wa.me/52${String(p.whatsapp).replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(`Hola, envío el comprobante de la mensualidad de PatitaVet de ${l.nombre}.`)}` : '';
+  return `<div class="aviso-pago ${l.dias < 0 ? 'vencido' : ''}" role="status"><div class="grow"><strong>${esc(titulo)}</strong>${datos ? `<small class="block">Paga por transferencia: ${esc(datos)}</small>` : ''}</div>
+    <div class="row wrap">${p.clabe ? `<button class="btn sm ghost" data-action="copiarClabePago" data-v="${esc(p.clabe)}">Copiar CLABE</button>` : ''}${wa ? `<a class="btn sm wa" href="${wa}" target="_blank" rel="noopener">${icon.wa} Enviar comprobante</a>` : ''}${l.dias >= 0 ? '<button class="btn sm ghost" data-action="ocultarAvisoPago">Recordar mañana</button>' : ''}</div></div>`;
+}
+const hoyISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);

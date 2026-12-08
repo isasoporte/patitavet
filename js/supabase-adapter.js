@@ -22,6 +22,27 @@ export class SupabaseStore {
     this._vaciarCola();
   }
 
+  // Mensualidad: fecha de vencimiento, días de gracia y datos para pagar a ISA Soporte
+  async _leerLicencia() {
+    try {
+      const [{ data: lic }, { data: pago }] = await Promise.all([this.sb.rpc('mi_licencia'), this.sb.from('soporte_pago').select('datos').eq('id', 1).maybeSingle()]);
+      const l = Array.isArray(lic) ? lic[0] : lic;
+      this.licencia = l ? { nombre: l.nombre, vence: l.licencia_vence || '', gracia: Number(l.dias_gracia) || 0, mensualidad: Number(l.mensualidad) || 0, activa: l.activa !== false, pago: (pago && pago.datos) || {} } : null;
+    } catch (e) { this.licencia = null; }
+  }
+  _pantallaSuspendida() {
+    const l = this.licencia; const p = l.pago || {};
+    const fecha = l.vence ? new Date(l.vence + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    const clabe = String(p.clabe || '').replace(/(\d{3})(\d{3})(\d{11})(\d)/, '$1 $2 $3 $4');
+    document.getElementById('app').innerHTML = `<div class="login"><div class="login-card zoom stack">
+      <h1>PatitaVet</h1><div class="alert">El servicio de <b>${l.nombre}</b> está suspendido${fecha ? ` desde el vencimiento del ${fecha}` : ''}.</div>
+      <p>Tus datos están guardados y seguros. En cuanto se registre tu pago vuelves a entrar con todo como lo dejaste.</p>
+      ${p.clabe ? `<div class="box stack sm"><small class="lbl">Paga tu mensualidad${l.mensualidad ? ` de $${l.mensualidad.toLocaleString('es-MX')}` : ''} por transferencia</small><b>CLABE ${clabe}</b>${p.titular ? `<span>A nombre de ${p.titular}</span>` : ''}${p.banco ? `<span>${p.banco}</span>` : ''}</div>` : ''}
+      <p class="hint">Envía tu comprobante a ISA Soporte${p.whatsapp ? ` por WhatsApp al ${p.whatsapp}` : ''}.</p>
+      <button class="btn big" onclick="location.reload()">Ya pagué, volver a intentar</button></div></div>`;
+    return new Promise(() => {}); // se queda en esta pantalla
+  }
+
   // Inicio de sesión de la cuenta de la clínica (una vez por dispositivo).
   _pantallaAcceso(error) {
     return new Promise((resolve) => {
@@ -45,7 +66,11 @@ export class SupabaseStore {
   async _cargar() {
     const { data: mem, error: e1 } = await this.sb.from('miembros').select('clinica_id, clinicas(id, nombre, edicion, activa, licencia_vence)').limit(1);
     if (e1) throw new Error('No se pudo leer la licencia: ' + e1.message);
-    if (!mem || !mem.length || !mem[0].clinicas) throw new Error('Esta cuenta no tiene una veterinaria asignada o la licencia está suspendida. Contacta a ISA Soporte.');
+    await this._leerLicencia();
+    if (!mem || !mem.length || !mem[0].clinicas) {
+      if (this.licencia && this.licencia.nombre) return this._pantallaSuspendida();
+      throw new Error('Esta cuenta no tiene una veterinaria asignada o la licencia está suspendida. Contacta a ISA Soporte.');
+    }
     this.clinica = mem[0].clinicas;
     const filas = [];
     for (let desde = 0; ; desde += 1000) {

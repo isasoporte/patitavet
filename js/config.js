@@ -19,5 +19,5 @@ export const CONFIG = {
   // Llave pública (anon): es segura en el navegador; la seguridad la dan las políticas RLS de la base de datos.
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRjd3hnaGttbHB1dWF4ZGZ5c2JmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NjM0MjMsImV4cCI6MjExMjIzOTQyM30.GCaICwtviQ7k8q0NjV4VIaN0zE3g26ao4-ko4KNJ32I',
   APP_NOMBRE: 'PatitaVet',
-  VERSION: '1.4.6'
+  VERSION: '1.5.0'
 };
