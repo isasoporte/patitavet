@@ -1,5 +1,5 @@
 // Service worker: la app funciona sin internet una vez cargada.
-const CACHE = 'patitavet-v1.6.2';
+const CACHE = 'patitavet-v1.6.3';
 const ARCHIVOS = ['./', './index.html', './css/app.css', './js/app.js', './js/core.js', './js/docs.js', './js/screens.js', './js/modals.js', './js/actions.js', './js/extras.js', './js/util.js', './js/store.js', './js/seed.js', './js/config.js', './js/supabase-adapter.js', './js/planes.js', './js/importar.js', './js/tarjeta.js', './js/caja.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

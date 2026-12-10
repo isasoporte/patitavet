@@ -35,7 +35,9 @@ export function horarioTexto() {
   const ab = (d) => d.slice(0, 3);
   const grupos = [];
   h.forEach(([dia, a, c, cerrado]) => { const k = cerrado ? 'Cerrado' : `${a}–${c}`; const g = grupos[grupos.length - 1]; if (g && g.k === k) g.fin = dia; else grupos.push({ k, ini: dia, fin: dia }); });
-  return grupos.map((g) => `${ab(g.ini)}${g.fin !== g.ini ? ' a ' + ab(g.fin) : ''} ${g.k}`).join(' · ');
+  const base = grupos.map((g) => `${ab(g.ini)}${g.fin !== g.ini ? ' a ' + ab(g.fin) : ''} ${g.k}`).join(' · ');
+  const nota = String(st().settings.horarioNota || '').trim();
+  return nota ? `${base} · ${nota}` : base;
 }
 const PATA = (c, o = 1) => `<svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true"><g fill="${c}" opacity="${o}"><ellipse cx="50" cy="66" rx="26" ry="21"/><ellipse cx="21" cy="40" rx="10" ry="13"/><ellipse cx="39" cy="24" rx="10" ry="13"/><ellipse cx="61" cy="24" rx="10" ry="13"/><ellipse cx="79" cy="40" rx="10" ry="13"/></g></svg>`;
 // Hoja de receta con la imagen de la clínica: encabezado con logo, MVZ, cédula y "Veterinaria …"

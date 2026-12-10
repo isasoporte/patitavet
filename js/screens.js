@@ -443,6 +443,7 @@ export const ADMIN_TABS = {
             <input class="input w-auto" type="time" value="${esc(abre)}" data-horario="${i}:abre" ${cerrado ? 'disabled' : ''} aria-label="${esc(dia)} abre">
             <span class="muted">a</span><input class="input w-auto" type="time" value="${esc(cierra)}" data-horario="${i}:cierra" ${cerrado ? 'disabled' : ''} aria-label="${esc(dia)} cierra">
             <label class="check"><input type="checkbox" ${cerrado ? '' : 'checked'} data-horario="${i}:cerrado"><span>Abierto</span></label></div>`).join('')}</div>
+          ${field('Nota del horario (opcional)', `<textarea class="input" rows="2" data-change="horarioNota" placeholder="Ej. Consultas L-V 11:00–13:00 y 15:00–17:00 · Atención por orden de llegada">${esc(s.horarioNota || '')}</textarea>`)}
         </div>
         <div class="card stack"><h3>Terminales bancarias</h3>
           <p class="hint">La comisión se descuenta sola en la contabilidad como egreso.</p>

@@ -698,6 +698,7 @@ export const changes = {
     try { const res = analizar(await leerTabla(f)); ui.importInv = res; openModal(() => vistaPreviaHTML(res, f.name), 'wide'); }
     catch (e) { toast(e.message || 'No pude leer el archivo.', 'err'); }
   },
+  horarioNota: async (el) => { await st().setSettings({ horarioNota: el.value.trim() }); toast('Horario guardado.'); },
   corteFecha: (el) => { ui.corteFecha = el.value || hoy(); refresh(); },
   temaColorAcento: async (el) => { const t = { ...tema(), acento: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
   temaColor: async (el) => { const t = { ...tema(), color: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
