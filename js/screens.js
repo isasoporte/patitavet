@@ -427,6 +427,7 @@ export const ADMIN_TABS = {
         ${field('Teléfono (10 dígitos)', telInput('telefono', s.telefono))}
         ${field('Dirección', `<input class="input" name="direccion" value="${esc(s.direccion)}" placeholder="Calle, número, SM, Mz, Lt, colonia">`)}
         ${field('Ubicación en Google Maps (enlace)', `<input class="input" name="mapa" type="url" value="${esc(s.mapa || '')}" placeholder="https://maps.app.goo.gl/…">`)}
+        ${field('WhatsApp del dueño (recibe el reporte diario de ventas)', `<input class="input" name="telReporte" inputmode="numeric" maxlength="10" data-solo-num="10" value="${esc(s.telReporte || '')}" placeholder="Si lo dejas vacío, se usa el teléfono del dueño">`)}
         <label class="check"><input type="checkbox" name="mapaEnMensajes" ${s.mapaEnMensajes !== false ? 'checked' : ''}><span>Agregar la ubicación a los mensajes de WhatsApp (citas, avisos de vacunas, mascota lista, tickets)</span></label>
         ${s.mapa ? `<a class="link sm" href="${esc(s.mapa)}" target="_blank" rel="noopener">Abrir ubicación en el mapa</a>` : ''}
         <div class="grid g2">${field('MVZ responsable (sale en recetas)', `<input class="input" name="mvz" value="${esc(s.mvz || '')}" placeholder="Ej. MVZ Laura Vera">`)}${field('Cédula profesional', `<input class="input" name="cedulaMvz" value="${esc(s.cedulaMvz || '')}">`)}</div>

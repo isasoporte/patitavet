@@ -8,7 +8,7 @@ import {
 import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
 import { compartirTarjeta } from './tarjeta.js';
-import { cajaAbierta, ultimaCaja, resumenCaja, corteCajaHTML, corteDiaHTML, corteTexto } from './caja.js';
+import { cajaAbierta, ultimaCaja, resumenCaja, corteCajaHTML, corteDiaHTML, corteTexto, telDueno } from './caja.js';
 import { leerTabla, analizar, aplicar as aplicarImport, descargarPlantilla, vistaPreviaHTML } from './importar.js';
 import { tipoDe, aplicarEnPlan, recalcular, crearPlan, siguiente, plantillas, TIPOS_PLAN } from './planes.js';
 import { ticketHTML, ticketWA, recetaHTML, recetarioBlancoHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
@@ -288,7 +288,7 @@ export const actions = {
       ${field('Notas (opcional)', `<textarea class="input" name="notas" rows="2" placeholder="Ej. faltante por cambio mal dado"></textarea>`)}
       <div class="row end"><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Cerrar turno y ver corte</button></div></form>`);
   },
-  verCorteCaja: (d) => { const c = st().get('cajas', d.id); if (!c) return; vistaPrevia(corteCajaHTML(c), { titulo: c.cierra ? 'Corte de caja' : 'Corte parcial', archivo: 'Corte de caja', ticket: true, wa: `https://wa.me/?text=${encodeURIComponent(corteTexto(c))}` }); },
+  verCorteCaja: (d) => { const c = st().get('cajas', d.id); if (!c) return; vistaPrevia(corteCajaHTML(c), { titulo: c.cierra ? 'Corte de caja' : 'Corte parcial', archivo: 'Corte de caja', ticket: true, wa: telDueno() ? `https://wa.me/52${telDueno()}?text=${encodeURIComponent(corteTexto(c))}` : `https://wa.me/?text=${encodeURIComponent(corteTexto(c))}` }); },
   imprimirCorteDia: () => vistaPrevia(corteDiaHTML(ui.corteFecha || hoy()), { titulo: 'Corte del día', archivo: 'Corte del dia', ticket: true }),
   toggleExigirCaja: async () => { await st().setSettings({ exigirCaja: !st().settings.exigirCaja }); refresh(); },
   plantillaInventario: () => { if (!isAdmin()) return; descargarPlantilla(); toast('Plantilla descargada: ábrela en Excel, llena y guárdala.'); },
@@ -654,7 +654,7 @@ export const forms = {
     if (!telValido(f.telefono)) return toast('El teléfono debe tener 10 dígitos, solo números.', 'err');
     const logo = await resolverImagen('logo', st().settings.logo); ui.tmp = {};
     const pct = Number(f.descEfectivo); if (!(pct >= 0 && pct <= 50)) return toast('El descuento en efectivo va de 0 a 50%.', 'err');
-    await st().setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo, msgTicket: f.msgTicket, logo, mapa: (f.mapa || '').trim(), mapaEnMensajes: !!f.mapaEnMensajes, mvz: (f.mvz || '').trim(), cedulaMvz: (f.cedulaMvz || '').trim(), descEfectivo: pct });
+    await st().setSettings({ clinica: f.clinica.trim(), telefono: f.telefono.trim(), direccion: f.direccion.trim(), msgCita: f.msgCita, msgListo: f.msgListo, msgTicket: f.msgTicket, logo, mapa: (f.mapa || '').trim(), mapaEnMensajes: !!f.mapaEnMensajes, telReporte: String(f.telReporte || '').replace(/\D/g, '').slice(-10), mvz: (f.mvz || '').trim(), cedulaMvz: (f.cedulaMvz || '').trim(), descEfectivo: pct });
     toast('Ajustes guardados.'); render();
   },
   async pin(f) {

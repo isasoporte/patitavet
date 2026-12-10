@@ -1,5 +1,5 @@
 // Caja: abrir y cerrar turno, entradas y salidas de efectivo, corte del turno y corte del día.
-import { esc, money, hoy, fmtFecha } from './util.js';
+import { esc, money, hoy, fmtFecha, icon } from './util.js';
 import { st, ui, userBy, ventasValidas, metodoNombre, isAdmin, toggleBtn } from './core.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -71,7 +71,8 @@ export function cajaTabHTML() {
     <div class="caja-sum"><h4>Por categoría</h4>${Object.entries(td.porRubro).sort((a, b) => b[1] - a[1]).map(([k, v]) => fila(esc(k), money(v))).join('') || '<p class="hint">Sin ventas.</p>'}</div></div>
     ${Object.keys(td.porUsuario).length > 1 ? `<div class="caja-sum"><h4>Por persona</h4>${Object.entries(td.porUsuario).map(([k, v]) => fila(esc(k), money(v))).join('')}</div>` : ''}
     ${dia.length ? `<div class="caja-sum"><h4>Turnos del día</h4>${dia.map((x) => { const r = resumenCaja(x); return `<div class="sum"><span>${esc((userBy(x.usuarioId) || {}).nombre || '—')} · ${hhmm(x.abre)}–${x.cierra ? hhmm(x.cierra) : 'abierto'}${x.cierra && r.diferencia != null ? ` · ${r.diferencia === 0 ? 'cuadró' : r.diferencia > 0 ? 'sobrante ' + money(r.diferencia) : 'faltante ' + money(-r.diferencia)}` : ''}</span><button class="link sm" data-action="verCorteCaja" data-id="${x.id}">Ver corte</button></div>`; }).join('')}</div>` : ''}
-    <div class="row wrap"><button class="btn ghost sm" data-action="imprimirCorteDia">Imprimir corte del día</button></div></div>`;
+    <div class="row wrap"><a class="btn sm wa" href="${waReporteDia(fecha)}" target="_blank" rel="noopener">${icon.wa} Enviar reporte al dueño</a><button class="btn ghost sm" data-action="imprimirCorteDia">Imprimir corte del día</button></div>
+    ${!telDueno() && isAdmin() ? '<p class="hint">Agrega el WhatsApp del dueño en Ajustes › Clínica y cobros para que el reporte le llegue directo.</p>' : ''}</div>`;
   const ajustes = isAdmin() ? `<div class="card stack sm"><div class="row"><div class="grow"><strong>Pedir turno abierto para cobrar</strong><small class="muted block">Si está activo, no se puede cobrar con la caja cerrada</small></div>${toggleBtn(!!st().settings.exigirCaja, 'toggleExigirCaja', {})}</div></div>` : '';
   return `<div class="grid g300">${turno}${corte}</div>${ajustes}`;
 }
@@ -108,4 +109,34 @@ export function corteTexto(c) {
     `Fondo: ${money(c.fondo)} · Entradas: ${money(r.entradas)} · Salidas: ${money(r.salidas)}`, `Efectivo esperado: *${money(r.esperado)}*`,
     ...(c.cierra ? [`Efectivo contado: ${money(c.contado)}`, r.diferencia === 0 ? '✅ La caja cuadró' : r.diferencia > 0 ? `⬆️ Sobrante: ${money(r.diferencia)}` : `⚠️ Faltante: ${money(-r.diferencia)}`] : []),
     ...(c.notas ? ['', `Notas: ${c.notas}`] : [])].join('\n');
+}
+
+// ───────── Reporte diario de ventas para el dueño (WhatsApp) ─────────
+export function telDueno() {
+  const s = st().settings; const t = String(s.telReporte || '').replace(/\D/g, '');
+  if (t.length >= 10) return t.slice(-10);
+  const d = st().all('users').find((u) => u.activo !== false && (u.esDueno || u.rol === 'admin') && String(u.telefono || '').replace(/\D/g, '').length >= 10);
+  return d ? String(d.telefono).replace(/\D/g, '').slice(-10) : '';
+}
+export function reporteDiaTexto(fecha) {
+  const s = st().settings; const ventas = st().all('ventas').filter((v) => v.fecha === fecha); const td = totales(ventas);
+  const gastos = st().all('gastos').filter((g) => g.fecha === fecha); const tg = r2(gastos.reduce((a, g) => a + g.monto, 0));
+  const cajas = st().all('cajas').filter((x) => fechaDe(x.abre) === fecha);
+  const top = {}; ventas.filter((v) => !v.cancelada).forEach((v) => v.items.forEach((l) => { top[l.nombre] = (top[l.nombre] || 0) + l.q; }));
+  const topL = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  return [`📊 *Reporte de ventas · ${s.clinica}*`, fmtFecha(fecha), '',
+    `💰 Ventas: *${money(td.total)}* (${td.n} venta${td.n === 1 ? '' : 's'})`,
+    ...Object.entries(td.porMetodo).filter(([, v]) => v).map(([m, v]) => `   • ${metodoNombre(m)}: ${money(v)}`),
+    ...(td.comisiones ? [`   • Comisión de terminal: −${money(td.comisiones)}`] : []),
+    ...(td.descuentos ? [`🏷️ Descuentos: ${money(td.descuentos)}`] : []),
+    ...(td.canceladas.n ? [`❌ Canceladas: ${td.canceladas.n} (${money(td.canceladas.total)})`] : []),
+    `🧾 Gastos: ${money(tg)}`, `✅ Queda: *${money(td.total - tg - td.comisiones)}*`,
+    ...(Object.keys(td.porRubro).length ? ['', '*Por categoría*', ...Object.entries(td.porRubro).sort((a, b) => b[1] - a[1]).map(([k, v]) => `   • ${k}: ${money(v)}`)] : []),
+    ...(Object.keys(td.porUsuario).length > 1 ? ['', '*Por persona*', ...Object.entries(td.porUsuario).map(([k, v]) => `   • ${k}: ${money(v)}`)] : []),
+    ...(topL.length ? ['', '*Lo más vendido*', ...topL.map(([k, n]) => `   • ${k} × ${n}`)] : []),
+    ...(cajas.length ? ['', '*Turnos de caja*', ...cajas.map((x) => { const r = resumenCaja(x); return `   • ${(userBy(x.usuarioId) || {}).nombre || ''} ${hhmm(x.abre)}–${x.cierra ? hhmm(x.cierra) : 'abierto'}: ${x.cierra && r.diferencia != null ? (r.diferencia === 0 ? 'cuadró' : r.diferencia > 0 ? 'sobrante ' + money(r.diferencia) : 'faltante ' + money(-r.diferencia)) : 'sin cerrar'}`; })] : [])].join('\n');
+}
+export function waReporteDia(fecha) {
+  const tel = telDueno(); const t = encodeURIComponent(reporteDiaTexto(fecha));
+  return tel ? `https://wa.me/52${tel}?text=${t}` : `https://wa.me/?text=${t}`;
 }
