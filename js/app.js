@@ -181,6 +181,7 @@ function bindEvents() {
   document.addEventListener('input', (e) => {
     const sn = e.target.closest('[data-solo-num]');
     if (sn) { const max = Number(sn.dataset.soloNum) || 10; const v = sn.value.replace(/\D/g, '').slice(0, max); if (v !== sn.value) sn.value = v; }
+    if (e.target.matches('[data-cuadre]')) { const h = document.getElementById('cuadre'); if (h) { const d = Math.round((Number(e.target.value) - Number(e.target.dataset.cuadre)) * 100) / 100; h.textContent = e.target.value === '' ? '' : d === 0 ? '✅ La caja cuadra.' : d > 0 ? `Sobrante de $${d.toFixed(2)}` : `Faltante de $${(-d).toFixed(2)}`; h.className = 'hint ' + (d < 0 ? 'danger-t' : 'ok-t'); } return; }
     if (e.target.matches('[data-cons-q]')) { ui.cons.q = e.target.value; return pintarConsMas(); }
     if (e.target.matches('[data-fondo]')) { const el = e.target; const f = { ...st().settings.fondo, [el.dataset.fondo]: Number(el.value) }; const b = document.getElementById('fv-' + el.dataset.fondo); if (b) b.textContent = el.value + el.dataset.u; aplicarFondo(f); return; }
     const c = e.target.closest('[data-cobro]');

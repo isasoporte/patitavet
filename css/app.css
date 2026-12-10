@@ -418,3 +418,9 @@ tr.grupo th{background:var(--teal-l,#E6F4F1);text-align:left;font-size:.9rem}
 .aviso-pago.vencido{background:#FEE2E2;border-color:#DC2626;color:#7F1D1D}
 .aviso-pago small{opacity:.9}
 html[data-modo=oscuro] .aviso-pago{background:#422006;color:#FDE68A}html[data-modo=oscuro] .aviso-pago.vencido{background:#450A0A;color:#FECACA}
+/* v1.6: caja y corte */
+.caja-barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;margin:0 0 12px;border-radius:12px;background:var(--teal-l,#E6F4F1);border:1px solid var(--teal-xl,#CFE3DC)}
+.caja-barra.cerrada{background:#FEF3C7;border-color:#F59E0B;color:#78350F}
+html[data-modo=oscuro] .caja-barra.cerrada{background:#422006;color:#FDE68A}
+.caja-sum{display:grid;gap:2px}.caja-sum h4{margin:6px 0 4px;font-size:.95rem}.caja-sum .sum{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px dashed var(--line,#E5E7EB)}
+.caja-sum .sum.total{font-size:1.1rem;border-bottom:0;border-top:2px solid var(--line,#E5E7EB);padding-top:8px}.caja-sum .sum.strong b{font-size:1.05rem}

@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { semilla } from './seed.js';
 import { idb, uid } from './util.js';
 
-export const COLECCIONES = ['users', 'pacientes', 'historial', 'vacunas', 'citas', 'productos', 'servicios', 'ventas', 'gastos', 'recetas', 'estetica', 'jaulas', 'internados', 'fidelidad', 'turnos', 'cobros'];
+export const COLECCIONES = ['users', 'pacientes', 'historial', 'vacunas', 'citas', 'productos', 'servicios', 'ventas', 'gastos', 'recetas', 'estetica', 'jaulas', 'internados', 'fidelidad', 'turnos', 'cobros', 'cajas'];
 const LS_KEY = 'patitavet:v1';
 
 export const SETTINGS_BASE = {

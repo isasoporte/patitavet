@@ -8,6 +8,7 @@ import {
   METODOS, metodoNombre, terminales, telInput, rubros, enHorario, descEfectivo, grupos4, datosTransfer, mensajeTransfer, MSG_TRANSFER, conUbicacion
 } from './core.js';
 import { lineaPrecioHTML } from './modals.js';
+import { barraCajaHTML, cajaTabHTML } from './caja.js';
 import { vacunasPendientes, mensajeAviso, plantillas, TIPOS_PLAN, MSG_DESP } from './planes.js';
 import { FAQ, fondoUrlActual } from './extras.js';
 import { datosMes, datosRango } from './docs.js';
@@ -61,11 +62,11 @@ export const SCREEN_RENDER = {
   },
 
   venta() {
-    const tabs = [['vender', 'Vender'], ['inventario', 'Inventario'], ['servicios', 'Servicios y precios']];
+    const tabs = [['vender', 'Vender'], ['caja', 'Caja y corte'], ['inventario', 'Inventario'], ['servicios', 'Servicios y precios']];
     let body = '';
     if (ui.ventaTab === 'vender') {
       const cats = ['Todo', ...CATS, 'Servicios'];
-      body = `<div class="pos">
+      body = `${barraCajaHTML()}<div class="pos">
         <div class="pos-main">
           <label class="search">${icon.search}<input type="search" data-filter="prod" value="${esc(ui.filtros.prod)}" placeholder="Busca por nombre: croquetas, collar, shampoo…" aria-label="Buscar artículo por nombre"></label>
           <div class="chips">${cats.map((c) => chip(c, 'setCat', { c }, ui.cat === c)).join('')}</div>
@@ -79,6 +80,8 @@ export const SCREEN_RENDER = {
         <div class="table-wrap"><table><thead><tr><th></th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Desc.</th><th>Existencia</th><th>Receta</th><th></th></tr></thead><tbody>
         ${ps.map((p) => `<tr class="${p.activo === false ? 'off' : ''}"><td>${p.foto ? `<span class="avatar">${img(p.foto, '')}</span>` : ''}</td><td><strong>${esc(p.nombre)}</strong></td><td>${esc(p.cat)}</td><td>${money(p.precio)}</td><td>${p.desc ? p.desc + '%' : '—'}</td><td class="${p.stock <= p.minimo ? 'danger-t' : ''}"><b>${p.stock}</b> <small>(mín. ${p.minimo})</small></td><td>${p.grupo ? 'Grupo ' + p.grupo : 'Libre'}</td><td class="actions"><button class="btn sm ghost" data-action="entradaStock" data-id="${p.id}">+ Entrada</button>${isAdmin() ? `<button class="btn sm ghost" data-action="editarProducto" data-id="${p.id}">Editar</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div></div>`;
+    } else if (ui.ventaTab === 'caja') {
+      body = cajaTabHTML();
     } else {
       body = `<div class="card"><div class="card-h"><h3>Servicios y precios</h3>${isAdmin() ? '<button class="btn" data-action="editarServicio">+ Nuevo servicio</button>' : ''}</div>
         <div class="table-wrap"><table><thead><tr><th>Servicio</th><th>Precio</th><th></th></tr></thead><tbody>

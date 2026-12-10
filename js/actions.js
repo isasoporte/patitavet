@@ -3,11 +3,12 @@ import { $, esc, money, uid, hoy, ahoraHora, addDays, diffDays, fmtFecha, sha256
 import {
   st, ui, hooks, EDICIONES, esDueno, isAdmin, esVet, canAccess, pac, userBy, lineTotal, precioFinal, CATS, hasEst, hasHosp, internadosActivos,
   chip, field, openModal, refreshModal, closeModal, toast, confirmar, verFoto, vistaPrevia, imprimirPreview, descargarWord, aplicarTema, tema, pacOptions, pickImg,
-  telValido, terminales, METODOS, TEMAS_MARCA, rubros, totalCobro, descEfectivo, mensajeTransfer, MSG_TRANSFER
+  telValido, terminales, METODOS, metodoNombre, TEMAS_MARCA, rubros, totalCobro, descEfectivo, mensajeTransfer, MSG_TRANSFER
 } from './core.js';
 import { modalRecepcion, partRecep, avisoActions, masActions, tourActions, marcarVisto, aplicarFondo, revisarSala } from './extras.js';
 import { SETTINGS_BASE } from './store.js';
 import { compartirTarjeta } from './tarjeta.js';
+import { cajaAbierta, ultimaCaja, resumenCaja, corteCajaHTML, corteDiaHTML, corteTexto } from './caja.js';
 import { leerTabla, analizar, aplicar as aplicarImport, descargarPlantilla, vistaPreviaHTML } from './importar.js';
 import { tipoDe, aplicarEnPlan, recalcular, crearPlan, siguiente, plantillas, TIPOS_PLAN } from './planes.js';
 import { ticketHTML, ticketWA, recetaHTML, recetarioBlancoHTML, informeHTML, exportarContador, exportarVentas } from './docs.js';
@@ -186,6 +187,7 @@ export const actions = {
   cobroRapido: (d) => { ui.cobro.recibido = String(d.v); refreshModal(); },
   confirmarCobro: async () => {
     const c = ui.cobro; const total = totalCobro(totalCanasta(), c.metodo);
+    if (st().settings.exigirCaja && !cajaAbierta()) return toast('La caja está cerrada: abre el turno en Venta › Caja y corte para cobrar.', 'err');
     const sinPrecio = ui.cart.find((l) => !(Number(l.precio) > 0));
     if (sinPrecio) return toast(`“${sinPrecio.nombre}” está en $0. Escribe su ${sinPrecio.porKg ? 'peso' : 'precio'} en la canasta (botón Precio).`, 'err');
     if (ui.cart.some((l) => l.grupo === 'I' || l.grupo === 'II') && !c.folio.trim()) return toast('Escribe el folio de la receta.', 'err');
@@ -257,6 +259,38 @@ export const actions = {
     try { const r = await compartirTarjeta(p, f, logo); if (r === 'descargada') toast('Imagen descargada: mándala por WhatsApp como foto.'); }
     catch (e) { if (e && e.name !== 'AbortError') toast('No se pudo crear la imagen.', 'err'); }
   },
+  abrirCaja: () => {
+    if (cajaAbierta()) { ui.ventaTab = 'caja'; return actions.go({ id: 'venta' }); }
+    const u = ultimaCaja(); const sug = u ? (u.dejado ?? u.contado ?? 0) : (st().settings.fondoCaja || 0);
+    openModal(() => `<h2>Abrir turno de caja</h2><form data-form="abrirCaja" class="stack">
+      <p class="muted">Turno de <b>${esc(ui.user.nombre)}</b>. Cuenta el efectivo con el que empiezas (fondo para dar cambio).</p>
+      ${field('Fondo inicial en efectivo', `<input class="input big" type="number" name="fondo" min="0" step="0.5" inputmode="decimal" required value="${sug}">`)}
+      ${u ? `<p class="hint">El turno anterior dejó ${money(u.dejado ?? u.contado ?? 0)} en caja.</p>` : ''}
+      <div class="row end"><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Abrir turno</button></div></form>`);
+  },
+  movCaja: (d) => {
+    const ent = d.t === 'entrada';
+    openModal(() => `<h2>${ent ? 'Entrada de efectivo' : 'Salida de efectivo'}</h2><form data-form="movCaja" data-t="${d.t}" class="stack">
+      ${field('Monto', `<input class="input big" type="number" name="monto" min="0.5" step="0.5" inputmode="decimal" required>`)}
+      ${field('Motivo', `<input class="input" name="motivo" required placeholder="${ent ? 'Ej. cambio extra, abono de cliente' : 'Ej. pago a proveedor, retiro del dueño'}">`)}
+      ${ent ? '' : `<label class="check"><input type="checkbox" name="gasto"><span>Registrarlo también como gasto del negocio</span></label>`}
+      <div class="row end"><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Guardar</button></div></form>`);
+  },
+  cerrarCaja: () => {
+    const c = cajaAbierta(); if (!c) return toast('No hay un turno abierto.', 'err');
+    if (c.usuarioId !== ui.user.id && !isAdmin()) return toast('Solo quien abrió el turno o un administrador puede cerrarlo.', 'err');
+    const r = resumenCaja(c);
+    openModal(() => `<h2>Cerrar turno</h2><form data-form="cerrarCaja" class="stack">
+      <div class="caja-sum"><div class="sum"><span>Ventas (${r.n})</span><b>${money(r.total)}</b></div>${Object.entries(r.porMetodo).map(([m, v]) => `<div class="sum"><span>${metodoNombre(m)}</span><b>${money(v)}</b></div>`).join('')}<div class="sum total"><span>Efectivo que debe haber</span><b>${money(r.esperado)}</b></div></div>
+      ${field('Efectivo contado en caja', `<input class="input big" type="number" name="contado" min="0" step="0.5" inputmode="decimal" required data-cuadre="${r.esperado}">`)}
+      <p class="hint" id="cuadre"></p>
+      ${field('Se deja en caja para el siguiente turno', `<input class="input" type="number" name="dejado" min="0" step="0.5" inputmode="decimal" value="${c.fondo || 0}">`)}
+      ${field('Notas (opcional)', `<textarea class="input" name="notas" rows="2" placeholder="Ej. faltante por cambio mal dado"></textarea>`)}
+      <div class="row end"><button class="btn ghost" type="button" data-action="closeModal">Cancelar</button><button class="btn" type="submit">Cerrar turno y ver corte</button></div></form>`);
+  },
+  verCorteCaja: (d) => { const c = st().get('cajas', d.id); if (!c) return; vistaPrevia(corteCajaHTML(c), { titulo: c.cierra ? 'Corte de caja' : 'Corte parcial', archivo: 'Corte de caja', ticket: true, wa: `https://wa.me/?text=${encodeURIComponent(corteTexto(c))}` }); },
+  imprimirCorteDia: () => vistaPrevia(corteDiaHTML(ui.corteFecha || hoy()), { titulo: 'Corte del día', archivo: 'Corte del dia', ticket: true }),
+  toggleExigirCaja: async () => { await st().setSettings({ exigirCaja: !st().settings.exigirCaja }); refresh(); },
   plantillaInventario: () => { if (!isAdmin()) return; descargarPlantilla(); toast('Plantilla descargada: ábrela en Excel, llena y guárdala.'); },
   confirmarImport: async () => {
     const res = ui.importInv; if (!res || !isAdmin()) return;
@@ -351,7 +385,7 @@ export async function finalizarVenta() {
   let comprobante = '';
   if (c.metodo === 'Transferencia' && ui.tmp.comprobante && ui.tmp.comprobante !== '__quitar__') comprobante = await st().guardarImagen(ui.tmp.comprobante);
   const v = {
-    id: uid(), fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id, pacienteId: ui.ventaCliente || '', pago: c.metodo,
+    id: uid(), fecha: hoy(), hora: ahoraHora(), usuarioId: ui.user.id, pacienteId: ui.ventaCliente || '', pago: c.metodo, cajaId: (cajaAbierta() || {}).id || '',
     pagoDet: { metodo: c.metodo, recibido, cambio: c.metodo === 'Efectivo' ? Math.max(0, recibido - total) : 0, referencia: c.metodo === 'Efectivo' ? '' : (c.referencia || '').trim(), ultimos: c.metodo === 'Terminal' ? (c.ultimos || '').trim() : '', comprobante },
     items: lineas.map(({ tipo, refId, nombre, rubro, q, precio, desc, cat, vacuna, desp, proxima, agendada }) => ({ tipo, refId, nombre, rubro, q, precio: Number(precio) || 0, desc, cat: cat || '', ...(vacuna ? { vacuna: true, proxima: proxima || '', agendada: !!agendada } : {}), ...(desp ? { desp: true } : {}) })),
     subtotal, descuento: subtotal - total, total, ...(descEf ? { descEfectivo: descEf, descEfectivoPct: descEfectivo() } : {}), folioReceta: (c.folio || '').trim(), premios: []
@@ -522,6 +556,32 @@ export const forms = {
     await st().setSettings({ transfer: { banco: (f.banco || '').trim(), titular: (f.titular || '').trim(), tarjeta, clabe }, msgTransfer: f.msg || MSG_TRANSFER });
     toast('Datos de transferencia guardados.'); refresh();
   },
+  async abrirCaja(f) {
+    if (cajaAbierta()) return toast('Ya hay un turno abierto.', 'err');
+    const fondo = Number(f.fondo); if (!(fondo >= 0)) return toast('Escribe el fondo inicial.', 'err');
+    await st().put('cajas', { id: uid(), usuarioId: ui.user.id, abre: new Date().toISOString(), fondo, movs: [] });
+    closeModal(); ui.ventaTab = 'vender'; refresh(); toast(`Turno abierto con ${money(fondo)}.`);
+  },
+  async movCaja(f, form) {
+    const c = cajaAbierta(); if (!c) return toast('Abre el turno primero.', 'err');
+    const monto = Number(f.monto); if (!(monto > 0)) return toast('Escribe el monto.', 'err');
+    const tipo = form.dataset.t === 'salida' ? 'salida' : 'entrada';
+    if (tipo === 'salida' && monto > resumenCaja(c).esperado) return toast('No hay tanto efectivo en caja.', 'err');
+    c.movs = [...(c.movs || []), { tipo, monto, motivo: f.motivo.trim(), hora: new Date().toISOString(), usuarioId: ui.user.id }];
+    await st().put('cajas', c);
+    if (tipo === 'salida' && f.gasto) await st().put('gastos', { id: uid(), fecha: hoy(), concepto: f.motivo.trim(), categoria: 'Otros', monto, usuarioId: ui.user.id });
+    closeModal(); refresh(); toast(tipo === 'salida' ? 'Salida registrada.' : 'Entrada registrada.');
+  },
+  async cerrarCaja(f) {
+    const c = cajaAbierta(); if (!c) return;
+    const contado = Number(f.contado); if (!(contado >= 0)) return toast('Escribe el efectivo contado.', 'err');
+    const dejado = Math.min(contado, Math.max(0, Number(f.dejado) || 0));
+    Object.assign(c, { cierra: new Date().toISOString(), cerradoPor: ui.user.id, contado, dejado, notas: (f.notas || '').trim() });
+    c.resumen = resumenCaja(c); await st().put('cajas', c);
+    closeModal(); refresh();
+    const d = c.resumen.diferencia; toast(d === 0 ? 'Turno cerrado: la caja cuadró.' : d > 0 ? `Turno cerrado con sobrante de ${money(d)}.` : `Turno cerrado con faltante de ${money(-d)}.`, d < 0 ? 'err' : undefined);
+    actions.verCorteCaja({ id: c.id });
+  },
   async msgVacuna(f) { await st().setSettings({ msgVacuna: f.msg, ...(f.msgDesp !== undefined ? { msgDesp: f.msgDesp } : {}) }); toast('Mensajes guardados.'); },
   async campana(f) { await st().setSettings({ campana: f.msg }); toast('Campaña guardada.'); refresh(); },
   async entrada(f, form) {
@@ -638,6 +698,7 @@ export const changes = {
     try { const res = analizar(await leerTabla(f)); ui.importInv = res; openModal(() => vistaPreviaHTML(res, f.name), 'wide'); }
     catch (e) { toast(e.message || 'No pude leer el archivo.', 'err'); }
   },
+  corteFecha: (el) => { ui.corteFecha = el.value || hoy(); refresh(); },
   temaColorAcento: async (el) => { const t = { ...tema(), acento: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
   temaColor: async (el) => { const t = { ...tema(), color: el.value }; await st().setSettings({ tema: t }); aplicarTema(t); render(); },
   async pickImg(el) {
