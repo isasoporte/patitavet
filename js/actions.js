@@ -305,7 +305,7 @@ export const actions = {
   // estética
   nuevoEstetica: (d) => {
     const ss = st().all('servicios').filter((s) => s.rubro === 'Estética' && s.activo !== false);
-    openModal(() => `<h2>Recibir mascota en estética</h2><form data-form="estetica" class="stack">${field('Paciente', `<select class="input" name="pacienteId" required>${pacOptions(d.pac || '')}</select>`)}${field('Servicio', `<select class="input" name="servicioId" required>${ss.map((s) => `<option value="${s.id}">${esc(s.nombre)} · ${money(s.precio)}</option>`).join('')}</select>`)}${field('Notas (shampoo, corte, comportamiento)', '<input class="input" name="notas">')}<button class="btn" type="submit">Recibir</button></form>`);
+    openModal(() => `<h2>Recibir mascota en estética</h2><form data-form="estetica" class="stack">${d.pac ? '' : '<button type="button" class="btn sm ghost" data-action="recepNuevo">+ Mascota nueva (primera vez)</button>'}${field('Paciente', `<select class="input" name="pacienteId" required>${pacOptions(d.pac || '')}</select>`)}${field('Servicio', `<select class="input" name="servicioId" required>${ss.map((s) => `<option value="${s.id}">${esc(s.nombre)} · ${money(s.precio)}</option>`).join('')}</select>`)}${field('Notas (shampoo, corte, comportamiento)', '<input class="input" name="notas">')}<button class="btn" type="submit">Recibir</button></form>`);
   },
   avanzarEst: async (d) => { const t = st().get('estetica', d.id); t.etapa = 1; await st().put('estetica', t); refresh(); toast('¡Listo para recoger! Avisa al dueño por WhatsApp.'); },
   regresarEst: async (d) => { const t = st().get('estetica', d.id); t.etapa = Math.max(0, t.etapa - 1); await st().put('estetica', t); refresh(); },
@@ -358,7 +358,7 @@ export const actions = {
     const u = d.id ? st().get('users', d.id) : { nombre: '', rol: 'vet', cedula: '', activo: true, adminAccess: false };
     const owner = u.rol === 'admin';
     openModal(() => `<h2>${d.id ? 'Editar usuario' : 'Nuevo usuario'}</h2><form data-form="usuario" data-id="${d.id || ''}" class="stack">${field('Nombre', `<input class="input" name="nombre" required value="${esc(u.nombre)}">`)}
-      ${owner ? '<p class="hint">Rol: Dueño (administrador siempre).</p>' : field('Rol', `<select class="input" name="rol"><option value="vet" ${u.rol === 'vet' ? 'selected' : ''}>Veterinario(a)</option><option value="cajero" ${u.rol === 'cajero' ? 'selected' : ''}>Caja y recepción</option></select>`)}
+      ${owner ? '<p class="hint">Rol: Dueño (administrador siempre).</p>' : field('Rol', `<select class="input" name="rol"><option value="vet" ${u.rol === 'vet' ? 'selected' : ''}>Veterinario(a)</option><option value="cajero" ${u.rol === 'cajero' ? 'selected' : ''}>Caja y recepción</option><option value="estilista" ${u.rol === 'estilista' ? 'selected' : ''}>Estilista (solo estética)</option></select>`)}
       ${field('Cédula profesional (veterinarios)', `<input class="input" name="cedula" value="${esc(u.cedula)}">`)}
       ${field(d.id ? 'PIN nuevo (déjalo vacío para no cambiarlo)' : 'PIN (4 a 6 números)', `<input class="input" type="password" inputmode="numeric" name="pin" pattern="[0-9]{4,6}" ${d.id ? '' : 'required'} autocomplete="new-password">`)}
       ${!owner && esDueno() ? `<label class="check"><input type="checkbox" name="adminAccess" ${u.adminAccess ? 'checked' : ''}><span>Dar acceso a Ventas y Administración</span></label>` : ''}

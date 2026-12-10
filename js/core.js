@@ -23,21 +23,21 @@ export const EDICIONES = {
   hospital: { nombre: 'Hospital', desc: 'Todo lo de Básica más hospitalización, jaulas, hojas de tratamiento e informes.' },
   plus: { nombre: 'Plus', desc: 'Todas las funciones.' }
 };
-export const ROLES = { admin: 'Dueño', vet: 'Veterinario(a)', cajero: 'Caja y recepción' };
+export const ROLES = { admin: 'Dueño', vet: 'Veterinario(a)', cajero: 'Caja y recepción', estilista: 'Estilista (estética)' };
 export const SCREENS = [
-  { id: 'inicio', label: 'Inicio', titulo: 'Tu madriguera', roles: ['vet', 'cajero'] },
+  { id: 'inicio', label: 'Inicio', titulo: 'Tu madriguera', roles: ['vet', 'cajero', 'estilista'] },
   { id: 'consulta', label: 'Consultas', titulo: 'Sala de espera y consultas', roles: ['vet', 'cajero'] },
   { id: 'venta', label: 'Venta', titulo: 'Punto de venta', roles: ['cajero'] },
-  { id: 'pacientes', label: 'Pacientes', titulo: 'Tu manada', roles: ['vet', 'cajero'] },
+  { id: 'pacientes', label: 'Pacientes', titulo: 'Tu manada', roles: ['vet', 'cajero', 'estilista'] },
   { id: 'agenda', label: 'Agenda', titulo: 'Agenda', roles: ['vet', 'cajero'] },
   { id: 'receta', label: 'Receta', titulo: 'Recetas', roles: ['vet'] },
   { id: 'vacunas', label: 'Vacunas', titulo: 'Vacunas y recordatorios', roles: ['vet', 'cajero'] },
-  { id: 'estetica', label: 'Estética', titulo: 'Estética y baño', roles: ['vet', 'cajero'], ed: ['estetica', 'plus'] },
+  { id: 'estetica', label: 'Estética', titulo: 'Estética y baño', roles: ['vet', 'cajero', 'estilista'], ed: ['estetica', 'plus'] },
   { id: 'hospital', label: 'Hospital', titulo: 'Hospitalización', roles: ['vet'], ed: ['hospital', 'plus'] },
   { id: 'promos', label: 'Promociones', titulo: 'Promociones y fidelidad', roles: ['cajero'] },
   { id: 'ventas', label: 'Ventas', titulo: 'Ventas', roles: [], soloAdmin: true },
   { id: 'admin', label: 'Administración', titulo: 'Administración', roles: [], soloAdmin: true },
-  { id: 'ajustes', label: 'Ajustes', titulo: 'Ajustes y ayuda', roles: ['vet', 'cajero'] }
+  { id: 'ajustes', label: 'Ajustes', titulo: 'Ajustes y ayuda', roles: ['vet', 'cajero', 'estilista'] }
 ];
 export const ed = () => st().settings.edicion || 'plus';
 export const hasEst = () => ['estetica', 'plus'].includes(ed());
@@ -105,7 +105,9 @@ export const pacOptions = (sel, vacio = 'Elige un paciente…') => `<option valu
 export const field = (label, input, extra = '') => (/class="pick"/.test(input)
   ? `<div class="field ${extra}"><span>${label}</span>${input}</div>`
   : `<label class="field ${extra}"><span>${label}</span>${input}</label>`);
-export const btnNuevoPaciente = (sm = '') => `<button class="btn-hero ${sm}" data-action="recepcion"><span class="ico">${icon.plus}</span>Recibir paciente</button>`;
+export const btnNuevoPaciente = (sm = '') => ui.user && ui.user.rol === 'estilista'
+  ? `<button class="btn-hero ${sm}" data-action="recepNuevo"><span class="ico">${icon.plus}</span>Mascota nueva</button>`
+  : `<button class="btn-hero ${sm}" data-action="recepcion"><span class="ico">${icon.plus}</span>Recibir paciente</button>`;
 // WhatsApp: solo números y exactamente 10 dígitos
 export const telInput = (name, value = '', req = false) => `<input class="input" name="${name}" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" title="10 dígitos, solo números" placeholder="10 dígitos" autocomplete="off" data-solo-num value="${esc(String(value || '').replace(/\D/g, '').slice(-10))}" ${req ? 'required' : ''}>`;
 export const telValido = (t) => !t || /^\d{10}$/.test(t);

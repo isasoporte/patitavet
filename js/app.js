@@ -75,7 +75,7 @@ function render() {
         ${avisoPagoHTML()}
         <header class="top">
           <div><h1>${s.titulo}</h1><p class="muted">${esc(st0.clinica)} · ${esc(ui.user.nombre)} · <span class="cap">${new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })}</span></p></div>
-          <div class="top-actions">${!['inicio', 'pacientes', 'consulta'].includes(ui.screen) && canAccess('pacientes') ? `<button class="btn-hero sm" data-action="recepcion"><span class="ico">${icon.plus}</span>Recibir paciente</button>` : ''}${isAdmin() ? '<span class="badge warm">Acceso administrativo</span>' : ''}</div>
+          <div class="top-actions">${!['inicio', 'pacientes', 'consulta'].includes(ui.screen) && canAccess('pacientes') && ui.user.rol !== 'estilista' ? `<button class="btn-hero sm" data-action="recepcion"><span class="ico">${icon.plus}</span>Recibir paciente</button>` : ''}${isAdmin() ? '<span class="badge warm">Acceso administrativo</span>' : ''}</div>
         </header>
         <section id="screen" class="zoom">${SCREEN_RENDER[ui.screen]()}</section>
       </div>
