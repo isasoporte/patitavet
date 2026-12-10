@@ -352,7 +352,9 @@ export const actions = {
   fondoPunto: async (d, el, e) => { const r = el.getBoundingClientRect(); const f = { ...st().settings.fondo, x: Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 100), y: Math.round(Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) * 100) }; await st().setSettings({ fondo: f }); refresh(); aplicarFondo(f); },
   nuevoGasto: () => openModal(() => `<h2>Registrar gasto</h2><form data-form="gasto" class="stack">${field('Concepto', '<input class="input" name="concepto" required placeholder="Ej. Compra de vacunas">')}<div class="grid g2">${field('Categoría', `<select class="input" name="categoria">${['Proveedores', 'Renta', 'Servicios (luz, agua, internet)', 'Nómina', 'Mantenimiento', 'Impuestos', 'Publicidad', 'Otros'].map((c) => `<option>${c}</option>`).join('')}</select>`)}${field('Monto', '<input class="input" type="number" step="0.01" min="0.01" name="monto" required>')}</div>${field('Fecha', `<input class="input" type="date" name="fecha" value="${hoy()}" required>`)}<button class="btn" type="submit">Guardar gasto</button></form>`),
   borrarGasto: (d) => confirmar('¿Borrar este gasto?', async () => { await st().del('gastos', d.id); refresh(); }, 'Borrar'),
-  exportar: () => openModal(() => `<h2>Exportar para el contador</h2><p class="muted">Resumen, ingresos a detalle (por ticket, rubro y forma de pago) y egresos del mes elegido.</p><div class="stack sm"><button class="opt" data-action="doExport" data-f="xls"><strong>Excel</strong><small>Archivo .xls con 3 hojas: Resumen, Ingresos detalle y Egresos</small></button><button class="opt" data-action="doExport" data-f="csv"><strong>CSV</strong><small>Movimientos en una sola tabla, para cualquier sistema contable</small></button></div><p class="hint">Si emites facturas (CFDI), tu contador las cruza con este reporte.</p>`),
+  contaPer: (d) => { ui.contaPer = d.id; if (d.id === 'rango' && !ui.contaDesde) { ui.contaHasta = hoy(); ui.contaDesde = addDays(hoy(), -6); } refresh(); },
+  contaDia: (d) => { ui.contaPer = 'rango'; ui.contaDesde = ui.contaHasta = d.id; refresh(); $('#main')?.scrollTo(0, 0); },
+  exportar: () => openModal(() => `<h2>Exportar para el contador</h2><p class="muted">Resumen, ingresos a detalle (por ticket, rubro y forma de pago) y egresos del periodo elegido.</p><div class="stack sm"><button class="opt" data-action="doExport" data-f="xls"><strong>Excel</strong><small>Archivo .xls con 3 hojas: Resumen, Ingresos detalle y Egresos</small></button><button class="opt" data-action="doExport" data-f="csv"><strong>CSV</strong><small>Movimientos en una sola tabla, para cualquier sistema contable</small></button></div><p class="hint">Si emites facturas (CFDI), tu contador las cruza con este reporte.</p>`),
   doExport: (d) => { const n = exportarContador(d.f); closeModal(); toast('Listo: ' + n); },
   editarUsuario: (d) => {
     const u = d.id ? st().get('users', d.id) : { nombre: '', rol: 'vet', cedula: '', activo: true, adminAccess: false };
@@ -672,6 +674,8 @@ export const changes = {
   ventaCliente: (el) => { ui.ventaCliente = el.value; guardarCarrito(); },
   agendaFecha: (el) => { if (el.value) { ui.agendaFecha = el.value; refresh(); } },
   mes: (el) => { if (el.value) { ui.mes = el.value; refresh(); } },
+  contaDesde: (el) => { if (el.value) { ui.contaDesde = el.value; ui.contaHasta = ui.contaHasta || el.value; refresh(); } },
+  contaHasta: (el) => { if (el.value) { ui.contaHasta = el.value; ui.contaDesde = ui.contaDesde || el.value; refresh(); } },
   ventasDesde: (el) => { if (el.value) { ui.ventasDesde = el.value; refresh(); } },
   ventasHasta: (el) => { if (el.value) { ui.ventasHasta = el.value; refresh(); } },
   descLinea: (el) => { const l = ui.cart[Number(el.dataset.i)]; if (l) { l.desc = Math.max(0, Math.min(100, Number(el.value) || 0)); guardarCarrito(); refreshPart('cart'); } },

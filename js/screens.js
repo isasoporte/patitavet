@@ -11,7 +11,7 @@ import { lineaPrecioHTML } from './modals.js';
 import { barraCajaHTML, cajaTabHTML } from './caja.js';
 import { vacunasPendientes, mensajeAviso, plantillas, TIPOS_PLAN, MSG_DESP } from './planes.js';
 import { FAQ, fondoUrlActual } from './extras.js';
-import { datosMes, datosRango } from './docs.js';
+import { datosMes, datosRango, datosPeriodo, porDia, PERIODOS_CONTA } from './docs.js';
 import { SETTINGS_BASE } from './store.js';
 
 const TINT = { Alimento: ['#FFEDD5', '#C2410C'], Higiene: ['#CCFBF1', '#0F766E'], Accesorios: ['#EDE9FE', '#7C3AED'], Juguetes: ['#FCE7F3', '#BE185D'], Farmacia: ['#E0F2FE', '#0369A1'] };
@@ -362,10 +362,13 @@ export const ADMIN_TABS = {
     </div>`;
   },
   conta() {
-    const d = datosMes(ui.mes);
+    const d = datosPeriodo(); const per = ui.contaPer || 'mes';
     const maxR = Math.max(1, ...Object.values(d.rubros));
+    const dias = d.desde !== d.hasta ? porDia(d) : [];
+    const txt = per === 'mes' ? 'este mes' : 'en este periodo';
     return `<div class="stack">
-      <div class="row wrap"><input type="month" class="input w-auto" value="${ui.mes}" data-change="mes" aria-label="Mes"><strong class="grow cap">${fmtMes(ui.mes)}</strong>
+      <div class="chips">${PERIODOS_CONTA.map(([id, l]) => chip(l, 'contaPer', { id }, per === id)).join('')}</div>
+      <div class="row wrap">${per === 'mes' ? `<input type="month" class="input w-auto" value="${ui.mes}" data-change="mes" aria-label="Mes">` : ''}${per === 'rango' ? `<label class="row sm"><small class="muted">Del</small><input type="date" class="input w-auto" value="${d.desde}" data-change="contaDesde" aria-label="Desde"></label><label class="row sm"><small class="muted">al</small><input type="date" class="input w-auto" value="${d.hasta}" data-change="contaHasta" aria-label="Hasta"></label>` : ''}<strong class="grow cap">${esc(d.etiqueta)}</strong>
         <button class="btn ghost" data-action="nuevoGasto">+ Registrar gasto</button><button class="btn" data-action="exportar">${icon.download} Exportar para el contador</button></div>
       <div class="grid g220">
         <div class="card kpi"><small>Ingresos</small><b class="teal-t">${money(d.ingresos)}</b><small class="muted">${d.ventas.length} venta(s)</small></div>
@@ -373,10 +376,11 @@ export const ADMIN_TABS = {
         <div class="card kpi dark"><small>Utilidad</small><b>${money(d.ingresos - d.egresos)}</b><small>${d.ingresos ? Math.round((d.ingresos - d.egresos) / d.ingresos * 100) + '% de margen' : 'Sin ingresos aún'}</small></div>
       </div>
       <div class="grid g320">
-        <div class="card stack"><h3>Ingresos por rubro</h3>${Object.keys(d.rubros).length ? Object.entries(d.rubros).sort((a, b) => b[1] - a[1]).map(([r, v]) => `<div><div class="row"><strong class="grow">${esc(r)}</strong><b>${money(v)}</b></div><div class="bar"><i style="width:${Math.round(v / maxR * 100)}%"></i></div></div>`).join('') : empty('Sin ventas este mes.')}
+        <div class="card stack"><h3>Ingresos por rubro</h3>${Object.keys(d.rubros).length ? Object.entries(d.rubros).sort((a, b) => b[1] - a[1]).map(([r, v]) => `<div><div class="row"><strong class="grow">${esc(r)}</strong><b>${money(v)}</b></div><div class="bar"><i style="width:${Math.round(v / maxR * 100)}%"></i></div></div>`).join('') : empty('Sin ventas ' + txt + '.')}
           <h3>Por forma de pago</h3>${Object.entries(d.pagos).map(([p, v]) => `<div class="row"><span class="grow">${esc(p)}</span><b>${money(v)}</b></div>`).join('') || '<p class="hint">—</p>'}</div>
-        <div class="card stack"><h3>Movimientos</h3>${d.movs.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th class="r">Monto</th><th></th></tr></thead><tbody>${d.movs.map((m) => `<tr><td>${fmtFecha(m.fecha)}</td><td><strong>${esc(m.concepto)}</strong><small class="muted block">${esc(m.categoria)}${m.pago ? ' · ' + esc(m.pago) : ''}</small></td><td class="${m.tipo === 'Egreso' ? 'danger-t' : 'teal-t'}"><b>${m.tipo}</b></td><td class="r ${m.tipo === 'Egreso' ? 'danger-t' : ''}"><b>${m.tipo === 'Egreso' ? '− ' : ''}${money(m.monto)}</b></td><td>${m.kind === 'gasto' ? `<button class="btn sm ghost" data-action="borrarGasto" data-id="${m.id}" aria-label="Borrar gasto">✕</button>` : `<button class="btn sm ghost" data-action="verVenta" data-id="${m.id}">Ver</button>`}</td></tr>`).join('')}</tbody></table></div>` : empty('Sin movimientos este mes.')}</div>
+        <div class="card stack"><h3>Movimientos</h3>${d.movs.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th class="r">Monto</th><th></th></tr></thead><tbody>${d.movs.map((m) => `<tr><td>${fmtFecha(m.fecha)}</td><td><strong>${esc(m.concepto)}</strong><small class="muted block">${esc(m.categoria)}${m.pago ? ' · ' + esc(m.pago) : ''}</small></td><td class="${m.tipo === 'Egreso' ? 'danger-t' : 'teal-t'}"><b>${m.tipo}</b></td><td class="r ${m.tipo === 'Egreso' ? 'danger-t' : ''}"><b>${m.tipo === 'Egreso' ? '− ' : ''}${money(m.monto)}</b></td><td>${m.kind === 'gasto' ? `<button class="btn sm ghost" data-action="borrarGasto" data-id="${m.id}" aria-label="Borrar gasto">✕</button>` : `<button class="btn sm ghost" data-action="verVenta" data-id="${m.id}">Ver</button>`}</td></tr>`).join('')}</tbody></table></div>` : empty('Sin movimientos ' + txt + '.')}</div>
       </div>
+      ${dias.length ? `<div class="card stack"><h3>Ingresos y egresos por día</h3><div class="table-wrap"><table><thead><tr><th>Fecha</th><th class="r">Ingresos</th><th class="r">Egresos</th><th class="r">Utilidad</th><th></th></tr></thead><tbody>${dias.map((x) => `<tr><td><strong class="cap">${esc(fmtFechaLarga(x.fecha))}</strong><small class="muted block">${x.n} venta(s)</small></td><td class="r teal-t"><b>${money(x.ingresos)}</b></td><td class="r danger-t"><b>${x.egresos ? '− ' + money(x.egresos) : money(0)}</b></td><td class="r"><b>${money(x.ingresos - x.egresos)}</b></td><td><button class="btn sm ghost" data-action="contaDia" data-id="${x.fecha}">Ver día</button></td></tr>`).join('')}</tbody></table></div></div>` : ''}
       <p class="hint">La contabilidad básica no sustituye a tu contador: le entrega todo ordenado. Los ingresos salen de las ventas cobradas (sin las canceladas).</p></div>`;
   },
   usuarios() {

@@ -1,5 +1,5 @@
 // Documentos: ticket, receta, informe de hospitalización y reportes para el contador.
-import { esc, money, fmtFecha, fmtMes, diffDays, hoy, download, csvCell, waLink } from './util.js';
+import { esc, money, fmtFecha, fmtMes, diffDays, hoy, addDays, download, csvCell, waLink } from './util.js';
 import { st, ui, pac, pacTxt, userBy, lineTotal, jaulaNombre, ventasValidas, fill, img, metodoNombre, conUbicacion } from './core.js';
 
 const encabezado = (titulo, sub = '') => {
@@ -116,6 +116,26 @@ export function datosRango(desde, hasta) {
   return { ventas, gastos, rubros, pagos, ingresos, egresos, cats, movs };
 }
 export const datosMes = (mes) => datosRango(mes + '-01', mes + '-31');
+// Periodo elegido en Contabilidad: hoy, ayer, semana, mes o rango de fechas
+export const PERIODOS_CONTA = [['hoy', 'Hoy'], ['ayer', 'Ayer'], ['semana', 'Esta semana'], ['mes', 'Mes'], ['rango', 'Otras fechas']];
+export function contaRango() {
+  const h = hoy(); const per = ui.contaPer || 'mes';
+  if (per === 'hoy') return { desde: h, hasta: h, etiqueta: 'Hoy · ' + fmtFecha(h), clave: h };
+  if (per === 'ayer') { const a = addDays(h, -1); return { desde: a, hasta: a, etiqueta: 'Ayer · ' + fmtFecha(a), clave: a }; }
+  if (per === 'semana') { const dow = (new Date(h + 'T12:00:00').getDay() + 6) % 7; const l = addDays(h, -dow); return { desde: l, hasta: h, etiqueta: `Semana · ${fmtFecha(l)} al ${fmtFecha(h)}`, clave: `${l}_a_${h}` }; }
+  if (per === 'rango') {
+    let d = ui.contaDesde || h; let a = ui.contaHasta || h; if (a < d) [d, a] = [a, d];
+    return { desde: d, hasta: a, etiqueta: d === a ? fmtFecha(d) : `${fmtFecha(d)} al ${fmtFecha(a)}`, clave: d === a ? d : `${d}_a_${a}` };
+  }
+  return { desde: ui.mes + '-01', hasta: ui.mes + '-31', etiqueta: fmtMes(ui.mes), clave: ui.mes };
+}
+export function datosPeriodo() { const r = contaRango(); return { ...datosRango(r.desde, r.hasta), ...r }; }
+// Totales por día dentro del periodo (más reciente primero)
+export function porDia(d) {
+  const dias = {};
+  d.movs.forEach((m) => { const x = dias[m.fecha] || (dias[m.fecha] = { fecha: m.fecha, ingresos: 0, egresos: 0, n: 0 }); if (m.tipo === 'Egreso') x.egresos += m.monto; else { x.ingresos += m.monto; x.n++; } });
+  return Object.values(dias).sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
 
 function xmlEsc(s) { return String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c])); }
 function hojaXML(nombre, filas) {
@@ -128,10 +148,10 @@ const filasDetalle = (ventas) => {
   return out;
 };
 export function exportarContador(formato) {
-  const d = datosMes(ui.mes); const s = st().settings;
+  const d = datosPeriodo(); const s = st().settings;
   const egresos = [['Fecha', 'Concepto', 'Categoría', 'Monto']].concat(d.movs.filter((m) => m.tipo === 'Egreso').map((m) => [m.fecha, m.concepto, m.categoria, r2(m.monto)]));
-  const resumen = [['Concepto', 'Monto'], ['Clínica: ' + s.clinica, ''], ['Periodo: ' + fmtMes(ui.mes), ''], ['Ingresos totales', r2(d.ingresos)], ...Object.entries(d.rubros).map(([k, v]) => ['  Ingresos · ' + k, r2(v)]), ['Egresos totales', r2(d.egresos)], ...Object.entries(d.cats).map(([k, v]) => ['  Egresos · ' + k, r2(v)]), ['Utilidad', r2(d.ingresos - d.egresos)], ...Object.entries(d.pagos).map(([k, v]) => ['Cobrado en ' + k, r2(v)])];
-  const base = `contabilidad_${ui.mes}_${s.clinica.replace(/[^\wÁÉÍÓÚáéíóúÑñ]+/g, '_')}`;
+  const resumen = [['Concepto', 'Monto'], ['Clínica: ' + s.clinica, ''], ['Periodo: ' + d.etiqueta, ''], ['Ingresos totales', r2(d.ingresos)], ...Object.entries(d.rubros).map(([k, v]) => ['  Ingresos · ' + k, r2(v)]), ['Egresos totales', r2(d.egresos)], ...Object.entries(d.cats).map(([k, v]) => ['  Egresos · ' + k, r2(v)]), ['Utilidad', r2(d.ingresos - d.egresos)], ...Object.entries(d.pagos).map(([k, v]) => ['Cobrado en ' + k, r2(v)])];
+  const base = `contabilidad_${d.clave}_${s.clinica.replace(/[^\wÁÉÍÓÚáéíóúÑñ]+/g, '_')}`;
   if (formato === 'csv') {
     const filas = [['Fecha', 'Tipo', 'Concepto', 'Categoría o rubro', 'Forma de pago', 'Monto']].concat(d.movs.map((m) => [m.fecha, m.tipo, m.concepto, m.categoria, m.pago, r2(m.tipo === 'Egreso' ? -m.monto : m.monto)]));
     download(base + '.csv', '﻿' + filas.map((f) => f.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
