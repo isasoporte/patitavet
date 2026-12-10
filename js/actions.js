@@ -71,6 +71,8 @@ export async function registrarAplicacion({ pacienteId, nombre, fecha = hoy(), t
   }
   await st().put('vacunas', { id: uid(), pacienteId: p.id, vacuna: nombre, tipo, fecha, proxima: prox || '', ...(proxNombre ? { proxNombre } : {}), lote: (lote || '').trim() });
   await st().put('historial', { id: uid(), pacienteId: p.id, fecha, hora: ahoraHora(), tipo: tipo === 'desp' ? 'Desparasitación' : 'Vacuna', nota: `${nombre}${lote ? ' · lote ' + lote : ''}${prox ? ` · siguiente: ${proxNombre || nombre} el ${fmtFecha(prox)}` : ''}${r ? ' (plan ' + pl.titulo + ')' : ''}`, usuarioId: ui.user.id });
+  // la cita apartada para esta aplicación (de hasta 7 días antes, o de hoy) queda atendida; las futuras no se tocan
+  for (const c of st().all('citas').filter((x) => x.pacienteId === p.id && x.tipo === 'Vacuna' && x.estado === 'Pendiente' && x.fecha && diffDays(x.fecha, fecha) <= 0 && diffDays(x.fecha, fecha) >= -7 && (/^desparasit/i.test(x.motivo || '') ? 'desp' : 'vacuna') === tipo)) { c.estado = 'Atendida'; await st().put('citas', c); }
   const agendada = agendar && prox ? await agendarDosis(p.id, proxNombre || nombre, prox, tipo, dosisId) : false;
   return { proxima: prox, proxNombre, enPlan: !!r, agendada };
 }
@@ -221,7 +223,8 @@ export const actions = {
   toggleRecord: async (d) => { const r = { ...(st().settings.recordatorios || {}) }; r[d.k] = !r[d.k]; await st().setSettings({ recordatorios: r }); refresh(); },
   aplicarVacuna: (d) => {
     let pid; let nombre; let tipo; let proxima = '';
-    if (String(d.id).startsWith('plan:')) { const [, a, b] = d.id.split(':'); pid = a; tipo = b; const sig = siguiente((pac(pid).planes || {})[tipo]); nombre = sig ? sig.nombre : ''; }
+    if (String(d.id).startsWith('cita:')) { const c = st().get('citas', d.id.slice(5)); if (!c) return; pid = c.pacienteId; tipo = /^desparasit/i.test(c.motivo || '') ? 'desp' : 'vacuna'; nombre = String(c.motivo || '').replace(/^(Vacuna|Desparasitación|Refuerzo)\s*:\s*/i, '').split(' · ')[0]; ui.citaAplicar = c.id; }
+    else if (String(d.id).startsWith('plan:')) { const [, a, b] = d.id.split(':'); pid = a; tipo = b; const sig = siguiente((pac(pid).planes || {})[tipo]); nombre = sig ? sig.nombre : ''; }
     else { const v = st().get('vacunas', d.id); if (!v) return; pid = v.pacienteId; nombre = v.proxNombre || v.vacuna; tipo = v.tipo || tipoDe(v.vacuna); }
     const p = pac(pid); if (!p) return;
     openModal(() => `<h2>${tipo === 'desp' ? 'Desparasitación aplicada' : 'Vacuna aplicada'}</h2><p class="muted">${esc(p.mascota)} · ${esc(nombre)}</p>${formAplicacionHTML(p, { nombre, tipo, proxima, close: true })}`);
@@ -442,6 +445,7 @@ export const forms = {
   },
   async vacuna(f, form) {
     const r = await registrarAplicacion({ pacienteId: form.dataset.id, nombre: f.vacuna, fecha: f.fecha, tipo: f.tipo, lote: f.lote, proxima: f.proxima, agendar: !!f.agendar });
+    if (ui.citaAplicar) { const c = st().get('citas', ui.citaAplicar); if (c && c.pacienteId === form.dataset.id && c.estado === 'Pendiente') { c.estado = 'Atendida'; await st().put('citas', c); } ui.citaAplicar = null; }
     toast(r.proxima ? `Registrada. Siguiente: ${r.proxNombre || f.vacuna} el ${fmtFecha(r.proxima)}${r.agendada ? ' (cita agendada)' : ''}.` : 'Registrada.');
     if (form.dataset.close) { closeModal(); refresh(); } else { refreshModal(); refresh(); }
   },

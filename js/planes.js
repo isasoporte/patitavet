@@ -93,6 +93,15 @@ export function proximasAplicaciones() {
     const tipo = v.tipo || tipoDe(v.vacuna);
     if (v.proxima && pac(v.pacienteId) && !conPlan.has(v.pacienteId + '|' + tipo)) out.push({ ...v, vacuna: v.proxNombre || v.vacuna, tipo });
   });
+  // Citas de vacuna o desparasitación ya agendadas: la fecha de la cita manda sobre la calculada
+  st().all('citas').filter((c) => c.tipo === 'Vacuna' && c.estado === 'Pendiente' && c.fecha && pac(c.pacienteId)).forEach((c) => {
+    const tipo = /^desparasit/i.test(c.motivo || '') ? 'desp' : 'vacuna';
+    const nombre = String(c.motivo || '').replace(/^(Vacuna|Desparasitación|Refuerzo)\s*:\s*/i, '').split(' · ')[0] || (tipo === 'desp' ? 'Desparasitación' : 'Vacuna');
+    const k = out.findIndex((x) => x.pacienteId === c.pacienteId && x.tipo === tipo);
+    if (k >= 0 && out[k].proxima === c.fecha) { out[k].citaId = c.id; return; }
+    const item = { id: 'cita:' + c.id, citaId: c.id, pacienteId: c.pacienteId, vacuna: k >= 0 ? out[k].vacuna : nombre, proxima: c.fecha, tipo, cita: true };
+    if (k >= 0 && !out[k].plan) out[k] = item; else out.push(item);
+  });
   return out;
 }
 
