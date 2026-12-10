@@ -219,7 +219,8 @@ export const PALETAS = [['Verde azulado', '#0F766E'], ['Azul', '#1D4ED8'], ['Ín
 export const TEMAS_MARCA = [
   { id: 'patitavet', nombre: 'PatitaVet', colores: ['#0F766E', '#C2410C'], tema: { color: '#0F766E', acento: '', fuente: 'Nunito' } },
   { id: 'venus-rosa', nombre: 'Venus rosa', colores: ['#1B3050', '#B0645F', '#C9A27A'], tema: { color: '#1B3050', acento: '#B0645F', fuente: 'Montserrat' } },
-  { id: 'venus-dorado', nombre: 'Venus dorado', colores: ['#1B3050', '#93703F', '#E3ADA5'], tema: { color: '#1B3050', acento: '#93703F', fuente: 'Montserrat' } }
+  { id: 'venus-dorado', nombre: 'Venus dorado', colores: ['#1B3050', '#93703F', '#E3ADA5'], tema: { color: '#1B3050', acento: '#93703F', fuente: 'Montserrat' } },
+  { id: 'santa-fe', nombre: 'Santa Fe', colores: ['#1A1F5C', '#D32F2F', '#7EC0E4'], tema: { color: '#1A1F5C', acento: '#D32F2F', fuente: 'Montserrat' } }
 ];
 export const FUENTES = { Nunito: '400;600;700;800;900', Poppins: '400;600;700;800;900', Quicksand: '400;600;700', Inter: '400;600;700;800;900', Montserrat: '400;600;700;800;900', Fredoka: '400;600;700' };
 export const TAMANOS = { chico: ['Chico', 0.9], normal: ['Normal', 1], grande: ['Grande', 1.12], enorme: ['Muy grande', 1.25] };

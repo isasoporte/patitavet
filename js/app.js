@@ -1,9 +1,10 @@
 // PatitaVet · arranque, estructura de la pantalla, inicio de sesión y eventos.
-import { $, esc, hoy, sha256, pinHash, initials, patita, icon } from './util.js';
+import { $, esc, hoy, sha256, pinHash, initials, patita, icon, money } from './util.js';
 import { crearStore } from './store.js';
 import { CONFIG } from './config.js';
 import { S, st, ui, hooks, EDICIONES, ROLES, SCREENS, ed, isAdmin, esDueno, canAccess, visibles, turnosHoy, cobrosPendientes, avatar, img, toast, closeModal, openModal, refreshModal, aplicarTema, interfazActual, estadoLicencia } from './core.js';
 import { SCREEN_RENDER, PARTS } from './screens.js';
+import { cajaAbierta, resumenCaja } from './caja.js';
 import { actions, forms, changes, inputCobro, guardarCarrito, cambiarLinea } from './actions.js';
 import { modalCambiarPin } from './modals.js';
 import { partRecep, navPrincipal, revisarSala, iniciarTour, tourPendiente, aplicarFondo, migrar } from './extras.js';
@@ -154,7 +155,16 @@ Object.assign(actions, {
   loginPick: (d) => { ui.loginId = d.id; ui.pin = ''; render(); },
   loginBack: () => { ui.loginId = null; ui.pin = ''; render(); },
   pinKey: (d) => { if (d.k === 'del') ui.pin = ui.pin.slice(0, -1); else if (d.k === 'ok') { if (ui.pin.length >= 4) return intentarLogin(); return toast('El PIN tiene de 4 a 6 números.'); } else if (ui.pin.length < 6) ui.pin += d.k; render(); },
-  logout: () => logout()
+  logout: () => {
+    const c = cajaAbierta();
+    if (c && !ui.salirSinCorte && (c.usuarioId === ui.user.id || isAdmin())) {
+      const r = resumenCaja(c); const quien = (st().get('users', c.usuarioId) || {}).nombre || '';
+      return openModal(() => `<h2>¿Terminas tu turno?</h2><p class="muted">La caja sigue abierta${c.usuarioId !== ui.user.id ? ` (turno de ${esc(quien)})` : ''}: ${r.n} venta${r.n === 1 ? '' : 's'} y ${money(r.esperado)} en efectivo.</p>
+        <div class="stack"><button class="btn big" data-action="cerrarCaja">Hacer corte y cerrar turno</button><button class="btn ghost" data-action="salirSinCorte">Solo cambiar de usuario (el turno sigue abierto)</button></div>`);
+    }
+    ui.salirSinCorte = false; logout();
+  },
+  salirSinCorte: () => { ui.salirSinCorte = true; closeModal(); actions.logout(); }
 });
 
 // ───────── Eventos ─────────
