@@ -52,7 +52,8 @@ export class SupabaseStore {
         ${error ? `<div class="alert">${error}</div>` : ''}
         <label class="field"><span>Correo</span><input class="input" type="email" name="email" required autocomplete="username"></label>
         <label class="field"><span>Contraseña</span><input class="input" type="password" name="password" required autocomplete="current-password"></label>
-        <button class="btn big" type="submit">Entrar</button></form></div>`;
+        <button class="btn big" type="submit">Entrar</button>
+        ${/^(patitavet\.isasoporte\.com|localhost|127\.0\.0\.1)$/.test(location.hostname) ? '<p class="hint" style="text-align:center">¿Vienes a probar la app? <a href="/?demo" class="link">Entrar al demo sin correo</a></p>' : ''}</form></div>`;
       document.getElementById('sb-login').addEventListener('submit', async (e) => {
         e.preventDefault();
         const f = Object.fromEntries(new FormData(e.target));
